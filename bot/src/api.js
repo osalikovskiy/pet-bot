@@ -8,6 +8,8 @@ import { serve } from "@hono/node-server";
 import { validateInitData } from "./auth.js";
 import { config } from "./config.js";
 import { syncPet, recordAction, revivePetFree, getLeaderboard } from "./pets.js";
+import { PRODUCTS, createInvoiceLinkFor } from "./payments.js";
+import { createPendingTx } from "./transactions.js";
 
 const isDev = config.env !== "production";
 
@@ -55,7 +57,12 @@ export function startApiServer(botApi) {
       const pet = await syncPet(auth.chatId);
       if (!pet) return c.json({ error: "no_pet" }, 404);
       const leaderboard = await getLeaderboard(auth.chatId);
-      return c.json({ pet, leaderboard, me: { userId: auth.userId } });
+      return c.json({
+        pet,
+        leaderboard,
+        me: { userId: auth.userId },
+        products: PRODUCTS,
+      });
     } catch (err) {
       return errorResponse(c, err);
     }
@@ -74,6 +81,29 @@ export function startApiServer(botApi) {
       if (!res.pet) return c.json({ error: "no_pet" }, 404);
       const leaderboard = await getLeaderboard(auth.chatId);
       return c.json({ ...res, leaderboard });
+    } catch (err) {
+      return errorResponse(c, err);
+    }
+  });
+
+  // Покупка за Stars: создаёт транзакцию и возвращает invoice-ссылку.
+  // Mini App открывает её через Telegram.WebApp.openInvoice.
+  app.post("/api/purchase", async (c) => {
+    try {
+      const auth = resolveAuth(c);
+      await assertMember(auth);
+      const { product } = await c.req.json();
+      const p = PRODUCTS[product];
+      if (!p) return c.json({ error: "bad_product" }, 400);
+
+      const tx = await createPendingTx({
+        chatId: auth.chatId,
+        userId: auth.userId,
+        product,
+        stars: p.stars,
+      });
+      const invoiceLink = await createInvoiceLinkFor(botApi, product, tx.id);
+      return c.json({ invoiceLink });
     } catch (err) {
       return errorResponse(c, err);
     }

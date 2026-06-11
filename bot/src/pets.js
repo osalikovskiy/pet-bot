@@ -148,6 +148,31 @@ export async function revivePetFree(chatId) {
   return data;
 }
 
+// Платное воскрешение (за Stars): питомец оживает БЕЗ потери прогресса.
+// Стадия, уровень и опыт сохраняются — восстанавливаем только метрики.
+export async function revivePetKeep(chatId) {
+  const db = requireDb();
+  const pet = await getPetByChat(chatId);
+  if (!pet) return null;
+
+  const { data, error } = await db
+    .from("pets")
+    .update({
+      satiety: 60,
+      happiness: 60,
+      health: 60,
+      state: "alive",
+      died_at: null,
+      last_tick_at: new Date().toISOString(),
+      // stage / level / xp НЕ трогаем — в этом и ценность платного воскрешения
+    })
+    .eq("id", pet.id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
 // Лидерборд участников чата по суммарной заботе (feed+pet+play).
 export async function getLeaderboard(chatId, limit = 10) {
   const db = requireDb();

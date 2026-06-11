@@ -46,3 +46,15 @@ export async function revivePet() {
     await fetch(`${API}/api/revive${query}`, { method: "POST", headers })
   );
 }
+
+// Создаёт invoice-ссылку для покупки за Stars.
+export async function purchase(product) {
+  const { headers, query } = auth();
+  return handle(
+    await fetch(`${API}/api/purchase${query}`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ product }),
+    })
+  );
+}

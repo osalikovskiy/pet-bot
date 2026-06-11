@@ -24,3 +24,15 @@ export function getStartParam() {
 export function haptic(type = "light") {
   tg?.HapticFeedback?.impactOccurred?.(type);
 }
+
+// Открывает оплату Stars по invoice-ссылке. Резолвится статусом:
+// 'paid' | 'cancelled' | 'failed' | 'pending' | 'unsupported' (вне Telegram).
+export function openInvoice(url) {
+  return new Promise((resolve) => {
+    if (!tg?.openInvoice) {
+      resolve("unsupported");
+      return;
+    }
+    tg.openInvoice(url, (status) => resolve(status));
+  });
+}

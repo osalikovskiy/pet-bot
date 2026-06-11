@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { fetchPet, doAction, revivePet } from "./api.js";
-import { haptic } from "./telegram.js";
+import { fetchPet, doAction, revivePet, purchase } from "./api.js";
+import { haptic, openInvoice } from "./telegram.js";
 import { petEmoji, stageName, moodText } from "./pet-visuals.js";
 
 export default function App() {
@@ -45,11 +45,49 @@ export default function App() {
     }
   }
 
+  // Платное воскрешение за Stars: берём invoice-ссылку и открываем оплату.
+  // Выдача товара происходит на бэке по successful_payment, поэтому после
+  // оплаты перезапрашиваем питомца с небольшими повторами.
+  async function onPaidRevive() {
+    if (busy) return;
+    setBusy(true);
+    haptic("medium");
+    try {
+      const { invoiceLink } = await purchase("revive_keep");
+      const status = await openInvoice(invoiceLink);
+      if (status === "paid") {
+        setFlash("Оплачено! Оживаем… 🎉");
+        await refreshUntilAlive();
+      } else if (status === "unsupported") {
+        setFlash("Оплата доступна только внутри Telegram");
+      } else if (status === "cancelled") {
+        setFlash("Оплата отменена");
+      } else {
+        setFlash("Оплата не прошла");
+      }
+    } catch (e) {
+      setFlash("Ошибка: " + e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Перечитывает питомца, пока он не оживёт (выдача после оплаты асинхронна).
+  async function refreshUntilAlive() {
+    for (let i = 0; i < 5; i++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const fresh = await fetchPet();
+      setData(fresh);
+      if (fresh.pet.state !== "dead") return;
+    }
+  }
+
   if (error) return <Centered>⚠️ {error}</Centered>;
   if (!data) return <Centered>Загрузка…</Centered>;
 
-  const { pet, leaderboard, me } = data;
+  const { pet, leaderboard, me, products } = data;
   const dead = pet.state === "dead";
+  const revivePrice = products?.revive_keep?.stars;
 
   return (
     <div className="app">
@@ -64,9 +102,14 @@ export default function App() {
       {flash && <div className="flash">{flash}</div>}
 
       {dead ? (
-        <button className="revive" onClick={onRevive} disabled={busy}>
-          🪄 Воскресить (сброс прогресса)
-        </button>
+        <div className="dead-actions">
+          <button className="buy" onClick={onPaidRevive} disabled={busy}>
+            ⭐ Воскресить с прогрессом{revivePrice ? ` — ${revivePrice}` : ""}
+          </button>
+          <button className="revive" onClick={onRevive} disabled={busy}>
+            🪄 Бесплатно (сброс прогресса)
+          </button>
+        </div>
       ) : (
         <div className="actions">
           <ActionButton emoji="🍖" label="Покормить" onClick={() => onAction("feed")} busy={busy} />

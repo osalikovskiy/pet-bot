@@ -9,9 +9,11 @@ import {
   ensureChatAndPet,
   syncPet,
   recordAction,
+  revivePetKeep,
   stageLabel,
 } from "./pets.js";
 import { startApiServer } from "./api.js";
+import { markTxPaid } from "./transactions.js";
 
 const bot = new Bot(config.botToken);
 
@@ -168,6 +170,53 @@ function registerAction(command, actionType) {
 registerAction("feed", "feed");
 registerAction("pet", "pet");
 registerAction("play", "play");
+
+// --- платежи Telegram Stars ---------------------------------------------
+
+// Подтверждаем оплату (ответить нужно в течение 10 секунд).
+bot.on("pre_checkout_query", async (ctx) => {
+  try {
+    await ctx.answerPreCheckoutQuery(true);
+  } catch (err) {
+    console.error("pre_checkout_query:", err);
+  }
+});
+
+// Успешная оплата — выдаём товар. Приходит в личку пользователю; нужный chat_id
+// (группа питомца) и товар достаём из транзакции по payload.
+bot.on("message:successful_payment", async (ctx) => {
+  const sp = ctx.message.successful_payment;
+  let payload;
+  try {
+    payload = JSON.parse(sp.invoice_payload);
+  } catch {
+    console.error("Не разобрать payload оплаты:", sp.invoice_payload);
+    return;
+  }
+
+  try {
+    const tx = await markTxPaid(payload.t, sp.telegram_payment_charge_id);
+    if (!tx) return;
+    // защита от повторной выдачи, если апдейт пришёл дважды
+    if (tx.previousStatus === "paid") return;
+
+    if (payload.p === "revive_keep") {
+      await revivePetKeep(tx.chat_id);
+      await ctx.reply("🎉 Спасибо! Питомец воскрешён с сохранением прогресса.");
+      try {
+        await bot.api.sendMessage(
+          tx.chat_id,
+          "✨ Питомца воскресили за Stars — он снова с нами!"
+        );
+      } catch (e) {
+        // бот мог быть удалён из чата — не критично
+        console.warn("Не удалось написать в чат после оплаты:", e.message);
+      }
+    }
+  } catch (err) {
+    console.error("Ошибка выдачи после оплаты:", err);
+  }
+});
 
 // Быстрая проверка живости.
 bot.command("ping", (ctx) => ctx.reply("pong 🏓"));

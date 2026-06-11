@@ -105,14 +105,26 @@ body {
 .action:disabled { opacity: 0.5; }
 .action-emoji { font-size: 26px; }
 
-.revive {
-  background: #ee5253;
-  color: #fff;
+.dead-actions { display: flex; flex-direction: column; gap: 10px; }
+.buy {
+  background: #f1c40f;
+  color: #3a2e00;
   border: none;
   border-radius: 18px;
   padding: 16px;
   font-size: 15px;
   font-weight: 700;
+  cursor: pointer;
+}
+.buy:disabled { opacity: 0.6; }
+.revive {
+  background: transparent;
+  color: var(--hint);
+  border: 1px solid rgba(0, 0, 0, 0.15);
+  border-radius: 18px;
+  padding: 14px;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
 }
 .revive:disabled { opacity: 0.6; }
