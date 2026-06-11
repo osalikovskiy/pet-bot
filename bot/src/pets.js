@@ -3,6 +3,8 @@
 // Ленивый пересчёт метрик появится в Фазе 2.
 
 import { requireDb } from "./db.js";
+import { applyDecay, applyAction } from "./metrics.js";
+import { metricsConfig as M } from "./metrics.config.js";
 
 // Идемпотентно: создаёт чат и питомца, если их ещё нет.
 // Возвращает { pet, created } — created=true, если питомец только что рождён.
@@ -36,7 +38,7 @@ export async function ensureChatAndPet({ chatId, title }) {
   return { pet, created: true };
 }
 
-// Текущий питомец чата (или null).
+// Текущий питомец чата БЕЗ пересчёта (сырая строка из БД, или null).
 export async function getPetByChat(chatId) {
   const db = requireDb();
   const { data, error } = await db
@@ -46,6 +48,117 @@ export async function getPetByChat(chatId) {
     .maybeSingle();
   if (error) throw error;
   return data;
+}
+
+// Ленивый пересчёт: читает питомца, применяет убывание за прошедшее время,
+// сохраняет новые значения и возвращает актуального питомца (или null).
+export async function syncPet(chatId) {
+  const db = requireDb();
+  const pet = await getPetByChat(chatId);
+  if (!pet) return null;
+
+  const next = applyDecay(pet);
+  if (!next.changed) return pet;
+
+  const { data, error } = await db
+    .from("pets")
+    .update({
+      satiety: next.satiety,
+      happiness: next.happiness,
+      health: next.health,
+      state: next.state,
+      died_at: next.died_at,
+      last_tick_at: next.last_tick_at,
+    })
+    .eq("id", pet.id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+// Действие участника над питомцем: 'feed' | 'pet' | 'play'.
+// Сначала ленивый пересчёт, затем прибавки, затем запись + счётчики участника.
+// Возвращает { pet, dead, freshContributor }.
+export async function recordAction(chatId, userId, actionType) {
+  const db = requireDb();
+  const pet = await getPetByChat(chatId);
+  if (!pet) return { pet: null };
+
+  const decayed = applyDecay(pet);
+  if (decayed.state === "dead") {
+    // мёртвого нельзя кормить — нужно воскрешение (Фаза 5)
+    return { pet: { ...pet, ...decayed }, dead: true };
+  }
+
+  // «Свежий» участник (для бонуса за разнообразие): давно не действовал.
+  const member = await getMember(chatId, userId);
+  const windowMs = M.diversity.windowHours * 3_600_000;
+  const freshContributor =
+    !member?.last_action_at ||
+    Date.now() - new Date(member.last_action_at).getTime() >= windowMs;
+
+  const gained = applyAction(decayed, actionType, { freshContributor });
+
+  const { data: updated, error } = await db
+    .from("pets")
+    .update({
+      satiety: gained.satiety,
+      happiness: gained.happiness,
+      health: decayed.health,
+      state: decayed.state,
+      died_at: decayed.died_at,
+      xp: pet.xp + gained.xpGain,
+      last_tick_at: decayed.last_tick_at,
+    })
+    .eq("id", pet.id)
+    .select()
+    .single();
+  if (error) throw error;
+
+  await bumpMember(chatId, userId, actionType, member);
+
+  return { pet: updated, dead: false, freshContributor };
+}
+
+// --- участники -----------------------------------------------------------
+
+async function getMember(chatId, userId) {
+  const db = requireDb();
+  const { data, error } = await db
+    .from("members")
+    .select("*")
+    .eq("chat_id", chatId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+const ACTION_COLUMN = {
+  feed: "feed_count",
+  pet: "pet_count",
+  play: "play_count",
+};
+
+// Инкремент счётчика действия участника + отметка времени (read-modify-write).
+async function bumpMember(chatId, userId, actionType, existing) {
+  const db = requireDb();
+  const col = ACTION_COLUMN[actionType];
+  const row = {
+    chat_id: chatId,
+    user_id: userId,
+    feed_count: existing?.feed_count ?? 0,
+    pet_count: existing?.pet_count ?? 0,
+    play_count: existing?.play_count ?? 0,
+    last_action_at: new Date().toISOString(),
+  };
+  row[col] = (existing?.[col] ?? 0) + 1;
+
+  const { error } = await db
+    .from("members")
+    .upsert(row, { onConflict: "chat_id,user_id" });
+  if (error) throw error;
 }
 
 // Человекочитаемое название стадии.

@@ -5,7 +5,12 @@
 
 import { Bot } from "grammy";
 import { config, hasSupabase } from "./config.js";
-import { ensureChatAndPet, getPetByChat, stageLabel } from "./pets.js";
+import {
+  ensureChatAndPet,
+  syncPet,
+  recordAction,
+  stageLabel,
+} from "./pets.js";
 
 const bot = new Bot(config.botToken);
 
@@ -68,37 +73,87 @@ bot.on("my_chat_member", async (ctx) => {
   }
 });
 
-// /status — текущее состояние питомца (работает в группе).
-bot.command("status", async (ctx) => {
+// Проверка: команда работает в группе и бэкенд подключён.
+// Возвращает true, если можно продолжать.
+async function ensureGroupWithDb(ctx) {
   const isGroup = ctx.chat.type === "group" || ctx.chat.type === "supergroup";
   if (!isGroup) {
     await ctx.reply("Питомец живёт в групповом чате. Добавь меня в группу 🙂");
-    return;
+    return false;
   }
   if (!hasSupabase) {
     await ctx.reply("Бэкенд не подключён (нет SUPABASE_* в .env).");
-    return;
+    return false;
   }
+  return true;
+}
 
+const STATE_LABEL = { alive: "здоров", sick: "болеет 🤒", dead: "умер 💀" };
+
+function formatPet(pet) {
+  const r = (n) => Math.round(n);
+  return (
+    `${stageLabel(pet.stage)}${pet.name ? ` «${pet.name}»` : ""}\n` +
+    `🍖 Сытость: ${r(pet.satiety)}/100\n` +
+    `😊 Счастье: ${r(pet.happiness)}/100\n` +
+    `❤️ Здоровье: ${r(pet.health)}/100\n` +
+    `Уровень ${pet.level} · ${STATE_LABEL[pet.state] ?? pet.state}`
+  );
+}
+
+// /status — текущее состояние питомца (с ленивым пересчётом).
+bot.command("status", async (ctx) => {
+  if (!(await ensureGroupWithDb(ctx))) return;
   try {
-    const pet = await getPetByChat(ctx.chat.id);
+    const pet = await syncPet(ctx.chat.id);
     if (!pet) {
       await ctx.reply("Питомца ещё нет. Похоже, меня только что добавили — попробуй ещё раз.");
       return;
     }
-    const r = (n) => Math.round(n);
-    await ctx.reply(
-      `${stageLabel(pet.stage)}${pet.name ? ` «${pet.name}»` : ""}\n` +
-        `🍖 Сытость: ${r(pet.satiety)}/100\n` +
-        `😊 Счастье: ${r(pet.happiness)}/100\n` +
-        `❤️ Здоровье: ${r(pet.health)}/100\n` +
-        `Уровень ${pet.level} · состояние: ${pet.state}`
-    );
+    await ctx.reply(formatPet(pet));
   } catch (err) {
     console.error("Ошибка /status:", err);
     await ctx.reply("⚠️ Не удалось получить статус (ошибка БД).");
   }
 });
+
+// Действия над питомцем. Позже переедут в Mini App (Фаза 3),
+// пока — команды для проверки ядра метрик.
+const ACTION_REPLY = {
+  feed: "🍖 Покормили!",
+  pet: "🤚 Погладили!",
+  play: "🎾 Поиграли!",
+};
+
+function registerAction(command, actionType) {
+  bot.command(command, async (ctx) => {
+    if (!(await ensureGroupWithDb(ctx))) return;
+    try {
+      const { pet, dead, freshContributor } = await recordAction(
+        ctx.chat.id,
+        ctx.from.id,
+        actionType
+      );
+      if (!pet) {
+        await ctx.reply("Питомца ещё нет — добавьте меня в чат заново.");
+        return;
+      }
+      if (dead) {
+        await ctx.reply("💀 Питомец умер. Его уже не покормить — нужно воскрешение (скоро).");
+        return;
+      }
+      const bonus = freshContributor ? "\n✨ +бонус за разнообразие (давно вас не было!)" : "";
+      await ctx.reply(`${ACTION_REPLY[actionType]}${bonus}\n\n${formatPet(pet)}`);
+    } catch (err) {
+      console.error(`Ошибка /${command}:`, err);
+      await ctx.reply("⚠️ Что-то пошло не так (ошибка БД).");
+    }
+  });
+}
+
+registerAction("feed", "feed");
+registerAction("pet", "pet");
+registerAction("play", "play");
 
 // Быстрая проверка живости.
 bot.command("ping", (ctx) => ctx.reply("pong 🏓"));
