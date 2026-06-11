@@ -80,7 +80,7 @@ export async function syncPet(chatId) {
 // Действие участника над питомцем: 'feed' | 'pet' | 'play'.
 // Сначала ленивый пересчёт, затем прибавки, затем запись + счётчики участника.
 // Возвращает { pet, dead, freshContributor }.
-export async function recordAction(chatId, userId, actionType) {
+export async function recordAction(chatId, userId, actionType, name) {
   const db = requireDb();
   const pet = await getPetByChat(chatId);
   if (!pet) return { pet: null };
@@ -116,9 +116,56 @@ export async function recordAction(chatId, userId, actionType) {
     .single();
   if (error) throw error;
 
-  await bumpMember(chatId, userId, actionType, member);
+  await bumpMember(chatId, userId, actionType, member, name);
 
   return { pet: updated, dead: false, freshContributor };
+}
+
+// Бесплатное воскрешение: питомец оживает, но теряет прогресс (уровень/опыт).
+// Платное воскрешение с сохранением появится в Фазе 5.
+export async function revivePetFree(chatId) {
+  const db = requireDb();
+  const pet = await getPetByChat(chatId);
+  if (!pet) return null;
+
+  const { data, error } = await db
+    .from("pets")
+    .update({
+      satiety: 50,
+      happiness: 50,
+      health: 50,
+      state: "alive",
+      level: 1,
+      xp: 0,
+      stage: "egg", // потеря прогресса — начинаем заново с яйца
+      died_at: null,
+      last_tick_at: new Date().toISOString(),
+    })
+    .eq("id", pet.id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+// Лидерборд участников чата по суммарной заботе (feed+pet+play).
+export async function getLeaderboard(chatId, limit = 10) {
+  const db = requireDb();
+  const { data, error } = await db
+    .from("members")
+    .select("user_id, name, feed_count, pet_count, play_count")
+    .eq("chat_id", chatId);
+  if (error) throw error;
+
+  return (data ?? [])
+    .map((m) => ({
+      userId: m.user_id,
+      name: m.name,
+      total: m.feed_count + m.pet_count + m.play_count,
+    }))
+    .filter((m) => m.total > 0)
+    .sort((a, b) => b.total - a.total)
+    .slice(0, limit);
 }
 
 // --- участники -----------------------------------------------------------
@@ -142,12 +189,13 @@ const ACTION_COLUMN = {
 };
 
 // Инкремент счётчика действия участника + отметка времени (read-modify-write).
-async function bumpMember(chatId, userId, actionType, existing) {
+async function bumpMember(chatId, userId, actionType, existing, name) {
   const db = requireDb();
   const col = ACTION_COLUMN[actionType];
   const row = {
     chat_id: chatId,
     user_id: userId,
+    name: name ?? existing?.name ?? null,
     feed_count: existing?.feed_count ?? 0,
     pet_count: existing?.pet_count ?? 0,
     play_count: existing?.play_count ?? 0,

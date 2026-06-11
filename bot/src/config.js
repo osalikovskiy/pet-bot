@@ -17,6 +17,10 @@ export const config = {
   env: process.env.NODE_ENV ?? "development",
   supabaseUrl: process.env.SUPABASE_URL,
   supabaseServiceKey: process.env.SUPABASE_SERVICE_KEY,
+  // Порт HTTP API для Mini App.
+  apiPort: Number(process.env.API_PORT ?? 8080),
+  // Короткое имя Mini App из BotFather (/newapp) — для deep-link в группах.
+  miniappShortName: process.env.MINIAPP_SHORT_NAME,
 };
 
 // Supabase нужен с Фазы 1. Не валим бота, если не задан, — просто

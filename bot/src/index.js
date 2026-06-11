@@ -3,7 +3,7 @@
 // Фаза 1: создание питомца в БД при добавлении в чат + /status.
 // HTTPS/вебхук не нужен — на прод переедем позже.
 
-import { Bot } from "grammy";
+import { Bot, InlineKeyboard } from "grammy";
 import { config, hasSupabase } from "./config.js";
 import {
   ensureChatAndPet,
@@ -11,8 +11,18 @@ import {
   recordAction,
   stageLabel,
 } from "./pets.js";
+import { startApiServer } from "./api.js";
 
 const bot = new Bot(config.botToken);
+
+// Кнопка открытия Mini App. В группах web_app-кнопки недоступны, поэтому
+// используем deep-link на Mini App с подписанным start_param = chat_id.
+// Требует MINIAPP_SHORT_NAME (BotFather → /newapp). Без него кнопки нет.
+function appKeyboard(ctx) {
+  if (!config.miniappShortName) return undefined;
+  const url = `https://t.me/${ctx.me.username}/${config.miniappShortName}?startapp=${ctx.chat.id}`;
+  return new InlineKeyboard().url("🐣 Открыть питомца", url);
+}
 
 // /start в личке — приветствие.
 bot.command("start", async (ctx) => {
@@ -59,10 +69,13 @@ bot.on("my_chat_member", async (ctx) => {
           "🥚 Всем привет! У этого чата появился общий питомец — пока что яйцо.\n\n" +
             "Заботьтесь о нём вместе, и он вылупится и вырастет. " +
             "Я не читаю вашу переписку.\n\n" +
-            "Команда /status покажет, как он себя чувствует."
+            "Откройте Mini App или используйте /status, /feed, /pet, /play.",
+          { reply_markup: appKeyboard(ctx) }
         );
       } else {
-        await ctx.reply("🐣 Я вернулся! Ваш питомец на месте. /status — как он там.");
+        await ctx.reply("🐣 Я вернулся! Ваш питомец на месте. /status — как он там.", {
+          reply_markup: appKeyboard(ctx),
+        });
       }
     } catch (err) {
       console.error("Не удалось создать питомца:", err);
@@ -110,7 +123,7 @@ bot.command("status", async (ctx) => {
       await ctx.reply("Питомца ещё нет. Похоже, меня только что добавили — попробуй ещё раз.");
       return;
     }
-    await ctx.reply(formatPet(pet));
+    await ctx.reply(formatPet(pet), { reply_markup: appKeyboard(ctx) });
   } catch (err) {
     console.error("Ошибка /status:", err);
     await ctx.reply("⚠️ Не удалось получить статус (ошибка БД).");
@@ -132,7 +145,8 @@ function registerAction(command, actionType) {
       const { pet, dead, freshContributor } = await recordAction(
         ctx.chat.id,
         ctx.from.id,
-        actionType
+        actionType,
+        ctx.from.first_name
       );
       if (!pet) {
         await ctx.reply("Питомца ещё нет — добавьте меня в чат заново.");
@@ -161,6 +175,13 @@ bot.command("ping", (ctx) => ctx.reply("pong 🏓"));
 bot.catch((err) => {
   console.error("Ошибка в обработчике:", err);
 });
+
+// HTTP API для Mini App (поднимаем рядом с ботом).
+if (hasSupabase) {
+  startApiServer(bot.api);
+} else {
+  console.warn("⚠️  API для Mini App не поднят: нет Supabase.");
+}
 
 await bot.start({
   onStart: (info) => console.log(`✅ Бот @${info.username} запущен (long polling)`),
