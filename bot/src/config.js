@@ -15,4 +15,19 @@ if (!BOT_TOKEN) {
 export const config = {
   botToken: BOT_TOKEN,
   env: process.env.NODE_ENV ?? "development",
+  supabaseUrl: process.env.SUPABASE_URL,
+  supabaseServiceKey: process.env.SUPABASE_SERVICE_KEY,
 };
+
+// Supabase нужен с Фазы 1. Не валим бота, если не задан, — просто
+// предупреждаем: команды без БД (/start, /ping) продолжат работать.
+export const hasSupabase = Boolean(
+  config.supabaseUrl && config.supabaseServiceKey
+);
+
+if (!hasSupabase) {
+  console.warn(
+    "⚠️  SUPABASE_URL / SUPABASE_SERVICE_KEY не заданы — работа с БД отключена.\n" +
+      "   Заполни .env и применит миграцию db/migrations/0001_init.sql (см. docs/phase-0-setup.md)."
+  );
+}

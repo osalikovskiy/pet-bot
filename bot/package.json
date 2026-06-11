@@ -9,6 +9,7 @@
     "dev": "node --env-file=../.env --watch src/index.js"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.108.1",
     "grammy": "^1.30.0"
   }
 }
