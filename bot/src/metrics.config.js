@@ -34,6 +34,53 @@ export const metricsConfig = {
     happinessBonus: 12, // бонус за вовлечение такого участника
   },
 
+  // --- Питомец живёт за счёт переписки чата ---------------------------------
+  // Активность чата напрямую кормит питомца. Считаем по окнам (см. chat-activity.js),
+  // а не на каждое сообщение — ради rate limits и стоимости (CHAT_PET_CONCEPT.md, р.7).
+  chat: {
+    flushIntervalSeconds: 30, // окно агрегации активности
+    perMessage: { satiety: 0.6, happiness: 0.4 }, // базовый «корм» за сообщение
+    // Всплеск активности (много людей пишут в окне) → питомец «возбуждается».
+    burst: {
+      minMessages: 12,
+      minDistinct: 3,
+      satietyBonus: 6,
+      happinessBonus: 8,
+      mood: "оживление",
+    },
+    // Потолок прибавок за одно окно — чтобы один флудер не раскормил питомца.
+    maxGainPerFlush: { satiety: 25, happiness: 25 },
+  },
+
+  // Реакции-эмодзи на сообщения питомец «ест»: разные эмодзи — разная еда/настроение.
+  reactionFood: {
+    "👍": { satiety: 2, happiness: 1 },
+    "❤": { happiness: 3 },
+    "🔥": { satiety: 1, happiness: 3 },
+    "🎉": { happiness: 3 },
+    "😍": { happiness: 4 },
+    "🥰": { happiness: 4 },
+    "👎": { happiness: -2 },
+    "😢": { happiness: -3 },
+    "💩": { happiness: -3 },
+    "🤮": { happiness: -4 },
+  },
+
+  // Ключевые слова/триггеры: смех веселит, ругань пугает. Узкий, понятный набор.
+  // pattern — строка для RegExp (флаги iu). mood задаёт «зеркало» вайба чата.
+  triggers: [
+    { name: "laughter", pattern: "ахах|хаха|хаах|\\bлол\\b|ржу|😂|🤣", effect: { happiness: 4 }, mood: "веселье" },
+    { name: "love", pattern: "люблю|обожаю|❤|♥|😍|🥰", effect: { happiness: 3 }, mood: "тепло" },
+    { name: "anger", pattern: "ненавиж|бесит|заткн|🤬", effect: { happiness: -4 }, mood: "напряжение" },
+    { name: "sad", pattern: "грустно|плохо|устал|😭|😢", effect: { happiness: -2 }, mood: "грусть" },
+  ],
+
+  // Упоминание/тег питомца → он «отзывается».
+  mention: { happinessBonus: 5 },
+
+  // Питомец комментирует чат — с ЖЁСТКИМ лимитом, чтобы не спамить.
+  petReply: { cooldownMinutes: 90 },
+
   max: 100,
   min: 0,
 };

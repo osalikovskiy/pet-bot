@@ -120,7 +120,7 @@ export default function App() {
 
       <Leaderboard list={leaderboard} meId={me?.userId} />
 
-      <p className="privacy">🔒 Мы не читаем вашу переписку. Питомец живёт за счёт ваших действий.</p>
+      <p className="privacy">💬 Питомец живёт за счёт вашего общения. Тексты сообщений мы не храним — только игровые данные.</p>
     </div>
   );
 }

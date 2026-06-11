@@ -5,17 +5,25 @@
 
 import { Bot, InlineKeyboard } from "grammy";
 import { config, hasSupabase } from "./config.js";
+import { metricsConfig as M } from "./metrics.config.js";
 import {
   ensureChatAndPet,
   syncPet,
   recordAction,
   revivePetKeep,
+  tryReservePetReply,
   stageLabel,
 } from "./pets.js";
+import { detectMention, matchTriggers, reactionEffect } from "./chat-signals.js";
+import { trackMessage, trackReaction, startAggregator } from "./chat-activity.js";
 import { startApiServer } from "./api.js";
 import { markTxPaid } from "./transactions.js";
 
 const bot = new Bot(config.botToken);
+
+// Заполняются при старте (onStart) — нужны для детекта упоминаний питомца.
+let botUsername = "";
+let botId = 0;
 
 // Кнопка открытия Mini App. В группах web_app-кнопки недоступны, поэтому
 // используем deep-link на Mini App с подписанным start_param = chat_id.
@@ -31,8 +39,8 @@ bot.command("start", async (ctx) => {
   await ctx.reply(
     "🥚 Привет! Я — Chat Pet.\n\n" +
       "Добавь меня в групповой чат, и у вашего сообщества появится общий питомец. " +
-      "Он живёт, пока вы о нём заботитесь.\n\n" +
-      "Я не читаю вашу переписку — питомец питается вашими действиями в игре."
+      "Он живёт за счёт вашего общения: реагирует на сообщения, упоминания и реакции.\n\n" +
+      "Тексты сообщений я не храню — только игровые данные."
   );
 });
 
@@ -69,8 +77,11 @@ bot.on("my_chat_member", async (ctx) => {
       if (created) {
         await ctx.reply(
           "🥚 Всем привет! У этого чата появился общий питомец — пока что яйцо.\n\n" +
-            "Заботьтесь о нём вместе, и он вылупится и вырастет. " +
-            "Я не читаю вашу переписку.\n\n" +
+            "Я живу за счёт вашего общения: набираюсь сил, когда чат активен, " +
+            "реагирую на упоминания и реакции-эмодзи. Тексты сообщений я не храню — " +
+            "только игровые данные.\n\n" +
+            "⚙️ Чтобы я слышал чат, сделайте меня администратором (или отключите " +
+            "Privacy Mode у бота в @BotFather) и добавьте заново — иначе настройка не применится.\n\n" +
             "Откройте Mini App или используйте /status, /feed, /pet, /play.",
           { reply_markup: appKeyboard(ctx) }
         );
@@ -221,6 +232,73 @@ bot.on("message:successful_payment", async (ctx) => {
 // Быстрая проверка живости.
 bot.command("ping", (ctx) => ctx.reply("pong 🏓"));
 
+// --- питомец реагирует на переписку --------------------------------------
+
+const MENTION_REPLIES = [
+  "Я тут! 🐣",
+  "М? Слышу-слышу 👀",
+  "Привет! Кто звал? 🐥",
+  "Я здесь и слушаю чат 💛",
+];
+
+function isGroupChat(ctx) {
+  return ctx.chat?.type === "group" || ctx.chat?.type === "supergroup";
+}
+
+// Поток сообщений чата кормит питомца. Тексты не храним — берём только сигналы.
+// Команды/оплаты сюда не доходят: их обработчики выше останавливают цепочку.
+bot.on("message", async (ctx) => {
+  if (!hasSupabase || !isGroupChat(ctx) || ctx.from?.is_bot) return;
+  if (ctx.message.successful_payment) return; // подстраховка
+
+  const text = ctx.message.text || ctx.message.caption || "";
+  const userId = ctx.from.id;
+
+  let satiety = M.chat.perMessage.satiety;
+  let happiness = M.chat.perMessage.happiness;
+  let mood = null;
+
+  // ключевые слова/триггеры (смех веселит, ругань пугает)
+  for (const t of matchTriggers(text)) {
+    satiety += t.effect.satiety ?? 0;
+    happiness += t.effect.happiness ?? 0;
+    if (t.mood) mood = t.mood;
+  }
+
+  // упоминание/тег или ответ на сообщение питомца → он «отзывается»
+  const mentioned =
+    detectMention(text, { botUsername }) ||
+    ctx.message.reply_to_message?.from?.id === botId;
+  if (mentioned) happiness += M.mention.happinessBonus;
+
+  trackMessage(ctx.chat.id, userId, { satiety, happiness }, mood, ctx.from.first_name);
+
+  // редкая точечная реплика на упоминание — под жёстким кулдауном
+  if (mentioned) {
+    try {
+      const cooldownMs = M.petReply.cooldownMinutes * 60_000;
+      if (await tryReservePetReply(ctx.chat.id, cooldownMs)) {
+        const reply = MENTION_REPLIES[Math.floor(Math.random() * MENTION_REPLIES.length)];
+        await ctx.reply(reply, { reply_to_message_id: ctx.message.message_id }).catch(() => {});
+      }
+    } catch (err) {
+      console.error("Ошибка реплики на упоминание:", err.message);
+    }
+  }
+});
+
+// Реакции-эмодзи питомец «ест». Требует allowed_updates: message_reaction.
+bot.on("message_reaction", (ctx) => {
+  if (!hasSupabase || !isGroupChat(ctx)) return;
+  const r = ctx.messageReaction;
+  const userId = r.user?.id;
+  for (const reaction of r.new_reaction ?? []) {
+    if (reaction.type !== "emoji") continue;
+    const effect = reactionEffect(reaction.emoji);
+    if (effect) trackReaction(ctx.chat.id, userId, effect);
+  }
+});
+
 bot.catch((err) => {
   console.error("Ошибка в обработчике:", err);
 });
@@ -233,5 +311,20 @@ if (hasSupabase) {
 }
 
 await bot.start({
-  onStart: (info) => console.log(`✅ Бот @${info.username} запущен (long polling)`),
+  // message_reaction не входит в дефолтный набор — перечисляем нужные явно.
+  // Сам поток сообщений приходит, только если у бота выключен Privacy Mode
+  // или он админ чата (см. CHAT_PET_CONCEPT.md, раздел 3).
+  allowed_updates: [
+    "message",
+    "edited_message",
+    "my_chat_member",
+    "message_reaction",
+    "pre_checkout_query",
+  ],
+  onStart: (info) => {
+    botUsername = info.username;
+    botId = info.id;
+    startAggregator();
+    console.log(`✅ Бот @${info.username} запущен (long polling)`);
+  },
 });

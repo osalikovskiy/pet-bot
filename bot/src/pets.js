@@ -193,6 +193,85 @@ export async function getLeaderboard(chatId, limit = 10) {
     .slice(0, limit);
 }
 
+// --- активность переписки --------------------------------------------------
+
+const clampMetric = (v) => Math.max(M.min, Math.min(M.max, v));
+
+// Прибавки от активности чата (агрегированные за окно). Ленивый пересчёт + еда.
+// Мёртвый питомец не ест. mood — текущий вайб (или null, не трогаем).
+export async function applyActivityGains(chatId, gains, mood) {
+  const db = requireDb();
+  const pet = await getPetByChat(chatId);
+  if (!pet) return null;
+
+  const decayed = applyDecay(pet);
+  if (decayed.state === "dead") return null;
+
+  const update = {
+    satiety: clampMetric(decayed.satiety + (gains.satiety ?? 0)),
+    happiness: clampMetric(decayed.happiness + (gains.happiness ?? 0)),
+    health: decayed.health,
+    state: decayed.state,
+    died_at: decayed.died_at,
+    last_tick_at: decayed.last_tick_at,
+  };
+  if (mood) update.mood = mood;
+
+  const { data, error } = await db
+    .from("pets")
+    .update(update)
+    .eq("id", pet.id)
+    .select()
+    .single();
+  if (error) throw error;
+  return data;
+}
+
+// Батч-инкремент счётчика сообщений участников за окно.
+// byUser: Map<userId, { count, name }>. Текст сообщений не сохраняем.
+export async function bumpMemberMessages(chatId, byUser) {
+  const db = requireDb();
+  for (const [userId, info] of byUser) {
+    const m = await getMember(chatId, userId);
+    await db.from("members").upsert(
+      {
+        chat_id: chatId,
+        user_id: userId,
+        name: info.name ?? m?.name ?? null,
+        feed_count: m?.feed_count ?? 0,
+        pet_count: m?.pet_count ?? 0,
+        play_count: m?.play_count ?? 0,
+        message_count: (m?.message_count ?? 0) + info.count,
+        last_action_at: new Date().toISOString(),
+      },
+      { onConflict: "chat_id,user_id" }
+    );
+  }
+}
+
+// Антиспам-кулдаун ответов питомца в чат. Возвращает true и «занимает» слот,
+// если с прошлой реплики прошло больше cooldownMs; иначе false.
+export async function tryReservePetReply(chatId, cooldownMs) {
+  const db = requireDb();
+  const { data: chat, error } = await db
+    .from("chats")
+    .select("last_pet_reply_at")
+    .eq("id", chatId)
+    .maybeSingle();
+  if (error) throw error;
+
+  const last = chat?.last_pet_reply_at
+    ? new Date(chat.last_pet_reply_at).getTime()
+    : 0;
+  if (Date.now() - last < cooldownMs) return false;
+
+  await db
+    .from("chats")
+    .update({ last_pet_reply_at: new Date().toISOString() })
+    .eq("id", chatId);
+  return true;
+}
+
 // --- участники -----------------------------------------------------------
 
 async function getMember(chatId, userId) {
