@@ -1,0 +1,14 @@
+{
+  "name": "chat-pet-bot",
+  "version": "0.0.1",
+  "description": "Chat Pet — Telegram bot (Phase 0 skeleton)",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file=../.env src/index.js",
+    "dev": "node --env-file=../.env --watch src/index.js"
+  },
+  "dependencies": {
+    "grammy": "^1.30.0"
+  }
+}
