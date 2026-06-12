@@ -1,23 +1,33 @@
 import { useEffect, useState } from "react";
 import { fetchPet, doAction, revivePet, purchase } from "./api.js";
 import { haptic, openInvoice } from "./telegram.js";
-import { petEmoji, stageName, moodText } from "./pet-visuals.js";
+import { stageName, moodText } from "./pet-visuals.js";
+import Pet from "./Pet.jsx";
 
 export default function App() {
   const [data, setData] = useState(null); // { pet, leaderboard, me }
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(null); // подсказка после действия
+  const [pop, setPop] = useState(null); // всплывающий эмодзи-отклик
 
   useEffect(() => {
     fetchPet().then(setData).catch((e) => setError(e.message));
   }, []);
+
+  const POP_EMOJI = { feed: "🍖", pet: "💛", play: "🎾" };
+
+  function showPop(emoji) {
+    setPop({ emoji, id: Date.now() });
+    setTimeout(() => setPop(null), 900);
+  }
 
   async function onAction(action) {
     if (busy) return;
     setBusy(true);
     setFlash(null);
     haptic("light");
+    showPop(POP_EMOJI[action]);
     try {
       const res = await doAction(action);
       setData((d) => ({ ...d, pet: res.pet, leaderboard: res.leaderboard }));
@@ -91,7 +101,7 @@ export default function App() {
 
   return (
     <div className="app">
-      <PetStage pet={pet} />
+      <PetStage pet={pet} pop={pop} />
 
       <div className="bars">
         <Bar label="🍖 Сытость" value={pet.satiety} color="#ff9f43" />
@@ -125,11 +135,16 @@ export default function App() {
   );
 }
 
-function PetStage({ pet }) {
-  const cls = `pet ${pet.state === "dead" ? "pet--dead" : pet.state === "sick" ? "pet--sick" : "pet--alive"}`;
+function PetStage({ pet, pop }) {
   return (
-    <div className="stage">
-      <div className={cls}>{petEmoji(pet)}</div>
+    <div className={`stage stage--${pet.stage}`}>
+      <div className="stage-glow" />
+      <Pet pet={pet} />
+      {pop && (
+        <span key={pop.id} className="pop">
+          {pop.emoji}
+        </span>
+      )}
       <div className="pet-meta">
         <div className="pet-name">
           {stageName(pet)}
