@@ -64,9 +64,9 @@ body {
   background: #cfe0ff;
 }
 .stage--egg .stage-glow { background: #f3e6c4; }
-.stage--baby .stage-glow { background: #b7f3d2; }
-.stage--teen .stage-glow { background: #a8eede; }
-.stage--adult .stage-glow { background: #cdd9ff; }
+.stage--baby .stage-glow { background: #ffe1b8; }
+.stage--teen .stage-glow { background: #ffd09a; }
+.stage--adult .stage-glow { background: #cdd6f0; }
 
 .creature {
   position: relative;
