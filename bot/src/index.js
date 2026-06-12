@@ -16,6 +16,7 @@ import {
 } from "./pets.js";
 import { detectMention, matchTriggers, reactionEffect } from "./chat-signals.js";
 import { trackMessage, trackReaction, startAggregator } from "./chat-activity.js";
+import { startScheduler, tickChat } from "./scheduler.js";
 import { startApiServer } from "./api.js";
 import { markTxPaid } from "./transactions.js";
 
@@ -232,6 +233,20 @@ bot.on("message:successful_payment", async (ctx) => {
 // Быстрая проверка живости.
 bot.command("ping", (ctx) => ctx.reply("pong 🏓"));
 
+// /tick — принудительный прогон планировщика для этого чата (только dev).
+// Удобно тестировать события, не дожидаясь воркера и «утра».
+bot.command("tick", async (ctx) => {
+  if (config.env === "production") return;
+  if (!(await ensureGroupWithDb(ctx))) return;
+  try {
+    const ok = await tickChat(bot.api, ctx.chat.id);
+    if (!ok) await ctx.reply("Питомца нет — добавьте меня в чат заново.");
+  } catch (err) {
+    console.error("Ошибка /tick:", err);
+    await ctx.reply("⚠️ Ошибка прогона событий.");
+  }
+});
+
 // --- питомец реагирует на переписку --------------------------------------
 
 const MENTION_REPLIES = [
@@ -325,6 +340,7 @@ await bot.start({
     botUsername = info.username;
     botId = info.id;
     startAggregator();
+    if (hasSupabase) startScheduler(bot.api);
     console.log(`✅ Бот @${info.username} запущен (long polling)`);
   },
 });

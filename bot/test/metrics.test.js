@@ -1,7 +1,7 @@
 // Тесты движка метрик. Запуск: npm test (из папки bot).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyDecay, applyAction, deriveState } from "../src/metrics.js";
+import { applyDecay, applyAction, deriveState, nextStage } from "../src/metrics.js";
 import { metricsConfig as M } from "../src/metrics.config.js";
 
 const HOUR = 3_600_000;
@@ -91,4 +91,34 @@ test("счастье от действия не превышает максим�
   const decayed = { satiety: 100, happiness: 98, health: 100 };
   const r = applyAction(decayed, "play", { freshContributor: true });
   assert.equal(r.happiness, M.max);
+});
+
+const DAY = 24 * HOUR;
+
+function petAge(hoursAgo, xp = 0, overrides = {}) {
+  return {
+    stage: "egg",
+    state: "alive",
+    xp,
+    created_at: new Date(Date.now() - hoursAgo * HOUR).toISOString(),
+    ...overrides,
+  };
+}
+
+test("nextStage: молодой питомец без xp остаётся яйцом", () => {
+  assert.equal(nextStage(petAge(1, 0)), "egg");
+});
+
+test("nextStage: возраст и xp дают следующую стадию", () => {
+  assert.equal(nextStage(petAge(30, 30)), "baby");
+  assert.equal(nextStage(petAge(80, 100)), "teen");
+  assert.equal(nextStage(petAge(200, 300)), "adult");
+});
+
+test("nextStage: хватает возраста, но не хватает xp — стадия не растёт", () => {
+  assert.equal(nextStage(petAge(200, 0)), "egg");
+});
+
+test("nextStage: мёртвый питомец не эволюционирует", () => {
+  assert.equal(nextStage(petAge(200, 300, { state: "dead", stage: "teen" })), "teen");
 });

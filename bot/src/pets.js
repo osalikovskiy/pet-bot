@@ -140,6 +140,9 @@ export async function revivePetFree(chatId) {
       stage: "egg", // потеря прогресса — начинаем заново с яйца
       died_at: null,
       last_tick_at: new Date().toISOString(),
+      warned_hungry: false,
+      warned_critical: false,
+      death_announced: false,
     })
     .eq("id", pet.id)
     .select()
@@ -164,6 +167,9 @@ export async function revivePetKeep(chatId) {
       state: "alive",
       died_at: null,
       last_tick_at: new Date().toISOString(),
+      warned_hungry: false,
+      warned_critical: false,
+      death_announced: false,
       // stage / level / xp НЕ трогаем — в этом и ценность платного воскрешения
     })
     .eq("id", pet.id)
@@ -191,6 +197,57 @@ export async function getLeaderboard(chatId, limit = 10) {
     .filter((m) => m.total > 0)
     .sort((a, b) => b.total - a.total)
     .slice(0, limit);
+}
+
+// --- планировщик событий (Фаза 4) ----------------------------------------
+
+// Точечное обновление полей питомца (флаги, стадия).
+export async function updatePet(petId, fields) {
+  const db = requireDb();
+  const { error } = await db.from("pets").update(fields).eq("id", petId);
+  if (error) throw error;
+}
+
+// Точечное обновление полей чата (бюджет событий, даты).
+export async function updateChat(chatId, fields) {
+  const db = requireDb();
+  const { error } = await db.from("chats").update(fields).eq("id", chatId);
+  if (error) throw error;
+}
+
+// Все чаты (для обхода планировщиком).
+export async function getActiveChats() {
+  const db = requireDb();
+  const { data, error } = await db.from("chats").select("*");
+  if (error) throw error;
+  return data ?? [];
+}
+
+// Одна строка чата.
+export async function getChatRow(chatId) {
+  const db = requireDb();
+  const { data, error } = await db
+    .from("chats")
+    .select("*")
+    .eq("id", chatId)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+// Кто последним проявлял заботу — для некролога.
+export async function getLastCarer(chatId) {
+  const db = requireDb();
+  const { data, error } = await db
+    .from("members")
+    .select("name, last_action_at")
+    .eq("chat_id", chatId)
+    .not("last_action_at", "is", null)
+    .order("last_action_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
 // --- активность переписки --------------------------------------------------

@@ -21,8 +21,8 @@ export const metricsConfig = {
 
   // Прибавки за игровые действия.
   actions: {
-    feed: { satiety: 25, happiness: 3 },
-    pet: { happiness: 8 },
+    feed: { satiety: 25, happiness: 3, xp: 2 },
+    pet: { happiness: 8, xp: 1 },
     play: { happiness: 10, xp: 5 },
   },
 
@@ -80,6 +80,26 @@ export const metricsConfig = {
 
   // Питомец комментирует чат — с ЖЁСТКИМ лимитом, чтобы не спамить.
   petReply: { cooldownMinutes: 90 },
+
+  // --- Эволюция (Фаза 4) ----------------------------------------------------
+  // Стадии по возрасту + накопленной заботе (xp). Питомец встаёт на самую
+  // высокую стадию, чьи пороги выполнены. Без AI (простые метрики).
+  // Для теста можно убавить minAgeHours/minXp, чтобы рос быстрее.
+  evolution: [
+    { stage: "baby", minAgeHours: 24, minXp: 20 },
+    { stage: "teen", minAgeHours: 72, minXp: 80 },
+    { stage: "adult", minAgeHours: 168, minXp: 200 },
+  ],
+
+  // --- Ежедневные события в чат (Фаза 4) ------------------------------------
+  events: {
+    schedulerIntervalMinutes: 5, // как часто воркер проверяет питомцев
+    maxAmbientPerDay: 2, // жёсткий лимит «фоновых» событий в день на чат
+    morningHour: 9, // час (по таймзоне чата) для утреннего пробуждения
+    hungerSatietyBelow: 25, // ниже — предупреждаем о голоде
+    criticalHealthBelow: 15, // ниже — «при смерти»
+    recoverBuffer: 10, // насколько выше порога нужно подняться, чтобы сбросить флаг
+  },
 
   max: 100,
   min: 0,

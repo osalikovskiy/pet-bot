@@ -78,4 +78,23 @@ export function applyAction(decayed, actionType, { freshContributor } = {}) {
   };
 }
 
+// Стадия, на которой питомец должен быть сейчас, по возрасту и накопленной
+// заботе (xp). Возвращает самую высокую достигнутую стадию. Чистая функция.
+export function nextStage(pet, nowMs = Date.now()) {
+  if (pet.state === "dead") return pet.stage;
+
+  const ageHours = (nowMs - new Date(pet.created_at).getTime()) / 3_600_000;
+  const xp = pet.xp ?? 0;
+
+  let stage = "egg";
+  for (const step of M.evolution) {
+    if (ageHours >= step.minAgeHours && xp >= step.minXp) {
+      stage = step.stage;
+    } else {
+      break; // массив по возрастанию — дальше пороги только выше
+    }
+  }
+  return stage;
+}
+
 export { deriveState };
