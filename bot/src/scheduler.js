@@ -19,6 +19,8 @@ import { nextStage } from "./metrics.js";
 import * as tpl from "./events.js";
 import * as ai from "./ai.js";
 import * as goals from "./goals.js";
+import * as naming from "./naming.js";
+import * as battles from "./battles.js";
 
 let timer = null;
 
@@ -107,6 +109,24 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
     }
   }
 
+  // Имя питомца через голосование: создаём опрос, позже закрываем.
+  try {
+    if (!pet.name) {
+      const poll = await naming.getPoll(chat.id);
+      if (!poll) {
+        await naming.createNamingPoll(botApi, chat.id, pet);
+      } else if (force || naming.pollAgeMinutes(poll) >= M.naming.closeAfterMinutes) {
+        const name = await naming.closeNamingPoll(botApi, chat.id);
+        if (name) {
+          await send(botApi, chat.id, `🎉 Питомца назвали: ${name}!`);
+          pet.name = name;
+        }
+      }
+    }
+  } catch (err) {
+    console.warn("Ошибка голосования за имя:", err.message);
+  }
+
   // Перевод стрика на новый день + создание цели на сегодня.
   try {
     await goals.dailyRollover(chat.id, true);
@@ -170,7 +190,7 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
     (force || localHour(chat.timezone) >= M.events.morningHour);
   if (morningDue && canAmbient()) {
     const aiText = ai.aiEnabled
-      ? await ai.morningLine({ character: pet.character, mood: pet.mood, stage: pet.stage })
+      ? await ai.morningLine({ character: pet.character, mood: pet.mood, stage: pet.stage, name: pet.name })
       : null;
     let text = aiText || tpl.morning(pet);
     try {
@@ -201,9 +221,16 @@ async function tick(botApi) {
         console.error(`Ошибка проверки чата ${chat.id}:`, err.message);
       }
     }
+    // межчатовые баттлы — раз в неделю (по расписанию внутри)
+    await battles.maybeRunWeekly(botApi);
   } catch (err) {
     console.error("Ошибка прогона планировщика:", err.message);
   }
+}
+
+// Принудительный запуск баттлов (для /battle в дев-режиме).
+export async function forceBattles(botApi) {
+  return battles.maybeRunWeekly(botApi, { force: true });
 }
 
 export function startScheduler(botApi) {

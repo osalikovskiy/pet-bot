@@ -102,7 +102,7 @@ export default function App() {
   if (error) return <Centered>⚠️ {error}</Centered>;
   if (!data) return <Centered>Загрузка…</Centered>;
 
-  const { pet, leaderboard, me, products, goal, streak } = data;
+  const { pet, leaderboard, me, products, goal, streak, battle } = data;
   const dead = pet.state === "dead";
   const revivePrice = products?.revive_keep?.stars;
 
@@ -111,6 +111,8 @@ export default function App() {
       <PetStage pet={pet} pop={pop} streak={streak} />
 
       {goal && <GoalCard goal={goal} />}
+
+      {battle && <BattleCard battle={battle} />}
 
       <div className="bars">
         <Bar label="🍖 Сытость" value={pet.satiety} color="#ff9f43" />
@@ -180,6 +182,31 @@ function GoalCard({ goal }) {
       <div className="goal-track">
         <div className="goal-fill" style={{ width: `${pct}%` }} />
       </div>
+    </div>
+  );
+}
+
+function BattleCard({ battle }) {
+  const meta = {
+    win: { icon: "🏆", text: "Победа недели!", cls: "battle--win" },
+    loss: { icon: "😿", text: "Поражение", cls: "battle--loss" },
+    draw: { icon: "🤝", text: "Ничья", cls: "battle--draw" },
+    bye: { icon: "⏭️", text: "Пропуск недели", cls: "" },
+  }[battle.result] ?? { icon: "⚔️", text: "Битва", cls: "" };
+  return (
+    <div className={`battle ${meta.cls}`}>
+      <div className="battle-head">
+        <span>⚔️ Баттл недели</span>
+        <span className="battle-week">{battle.week}</span>
+      </div>
+      <div className="battle-result">
+        {meta.icon} {meta.text}
+      </div>
+      {battle.result !== "bye" && (
+        <div className="battle-score">
+          вы {Math.round(battle.myScore)} : {Math.round(battle.oppScore)} соперник
+        </div>
+      )}
     </div>
   );
 }

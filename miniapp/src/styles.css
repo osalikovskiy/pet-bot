@@ -200,6 +200,26 @@ body {
   transition: width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+/* --- баттл недели --- */
+.battle {
+  background: var(--card);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  box-shadow: var(--shadow);
+}
+.battle--win { outline: 2px solid #f1c40f; }
+.battle--loss { outline: 2px solid #e57373; }
+.battle--draw { outline: 2px solid #9aa6c9; }
+.battle-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 700;
+}
+.battle-week { color: var(--hint); font-variant-numeric: tabular-nums; }
+.battle-result { font-size: 16px; font-weight: 800; margin-top: 6px; }
+.battle-score { font-size: 13px; color: var(--hint); margin-top: 2px; }
+
 .pet-meta { margin-top: 10px; position: relative; z-index: 1; }
 .pet-name { font-weight: 800; font-size: 18px; }
 .pet-mood { color: var(--hint); margin-top: 3px; font-size: 14px; }

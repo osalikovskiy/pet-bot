@@ -18,7 +18,7 @@ import {
 import * as ai from "./ai.js";
 import { detectMention, matchTriggers, reactionEffect } from "./chat-signals.js";
 import { trackMessage, trackReaction, startAggregator } from "./chat-activity.js";
-import { startScheduler, tickChat } from "./scheduler.js";
+import { startScheduler, tickChat, forceBattles } from "./scheduler.js";
 import { startApiServer } from "./api.js";
 import { markTxPaid } from "./transactions.js";
 
@@ -250,6 +250,25 @@ bot.command("tick", async (ctx) => {
   }
 });
 
+// /battle — принудительный запуск межчатовых баттлов (только dev).
+bot.command("battle", async (ctx) => {
+  if (config.env === "production") return;
+  if (!(await ensureGroupWithDb(ctx))) return;
+  try {
+    const res = await forceBattles(bot.api);
+    if (!res.ran) {
+      await ctx.reply(
+        res.reason === "not_enough"
+          ? "Нужно ≥2 чатов с живыми питомцами для баттла."
+          : "Баттлы этой недели уже прошли."
+      );
+    }
+  } catch (err) {
+    console.error("Ошибка /battle:", err);
+    await ctx.reply("⚠️ Ошибка запуска баттлов.");
+  }
+});
+
 // --- питомец реагирует на переписку --------------------------------------
 
 const MENTION_REPLIES = [
@@ -300,7 +319,7 @@ bot.on("message", async (ctx) => {
         let reply = null;
         if (ai.aiEnabled) {
           const pet = await getPetByChat(ctx.chat.id);
-          reply = await ai.petReply({ character: pet?.character, mood: pet?.mood });
+          reply = await ai.petReply({ character: pet?.character, mood: pet?.mood, name: pet?.name });
         }
         reply = reply || MENTION_REPLIES[Math.floor(Math.random() * MENTION_REPLIES.length)];
         await ctx.reply(reply, { reply_to_message_id: ctx.message.message_id }).catch(() => {});

@@ -11,6 +11,7 @@ import { syncPet, recordAction, revivePetFree, getLeaderboard } from "./pets.js"
 import { PRODUCTS, createInvoiceLinkFor } from "./payments.js";
 import { createPendingTx } from "./transactions.js";
 import { getGoalAndStreak } from "./goals.js";
+import { getMyBattle } from "./battles.js";
 
 const isDev = config.env !== "production";
 
@@ -59,6 +60,7 @@ export function startApiServer(botApi) {
       if (!pet) return c.json({ error: "no_pet" }, 404);
       const leaderboard = await getLeaderboard(auth.chatId);
       const goalStreak = await getGoalAndStreak(auth.chatId).catch(() => null);
+      const battle = await getMyBattle(auth.chatId).catch(() => null);
       return c.json({
         pet,
         leaderboard,
@@ -67,6 +69,7 @@ export function startApiServer(botApi) {
         goal: goalStreak?.goal ?? null,
         streak: goalStreak?.streak ?? 0,
         bestStreak: goalStreak?.bestStreak ?? 0,
+        battle,
       });
     } catch (err) {
       return errorResponse(c, err);

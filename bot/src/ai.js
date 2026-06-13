@@ -45,6 +45,14 @@ async function ask(system, user, maxTokens = 80, temperature = 0.75, model = con
 const persona = (character) =>
   character ? `Твой характер: ${character}.` : "";
 
+// Имя + характер для системного промпта.
+const intro = ({ name, character } = {}) => {
+  let s = "";
+  if (name) s += `Тебя зовут ${name}. `;
+  if (character) s += `Твой характер: ${character}. `;
+  return s;
+};
+
 // Настроение → человеческая подсказка для модели (не служебное слово).
 const MOOD_PHRASE = {
   веселье: "тебе сейчас весело",
@@ -67,11 +75,11 @@ export async function generateCharacter({ stage, mood, vibe }) {
 }
 
 // Реплика на упоминание — коротко, живо, от лица кота.
-export async function petReply({ character, mood }) {
+export async function petReply({ character, mood, name }) {
   const hint = moodHint(mood);
   return ask(
     "Ты — кот-питомец группового чата. Тебя позвали по имени. " +
-      `${persona(character)} ` +
+      `${intro({ name, character })}` +
       "Ответь ОДНОЙ короткой и естественной фразой от лица кота, грамотным русским языком " +
       "(законченное предложение, до 10 слов). Можно мяуканье и одно эмодзи. " +
       "Не описывай своё настроение словами, не перечисляй действия, без кавычек. " +
@@ -83,18 +91,35 @@ export async function petReply({ character, mood }) {
 }
 
 // Утреннее приветствие в чат.
-export async function morningLine({ character, mood, stage }) {
+export async function morningLine({ character, mood, stage, name }) {
   const hint = moodHint(mood);
   return ask(
     "Ты — кот-питомец группового чата. Напиши тёплое утреннее приветствие чату: " +
       "ОДНО законченное, естественное предложение грамотным русским языком (до 16 слов), от лица кота. " +
-      `${persona(character)} ` +
+      `${intro({ name, character })}` +
       "Можно одно эмодзи. Без кавычек, без перечислений, не повторяй инструкции. " +
       "Пример: «Доброе утро! Потянулся, умылся лапкой и жду ваших историй 🐾».",
     `Доброе утро.${hint ? ` Сейчас ${hint}.` : ""}`,
     60,
     0.7
   );
+}
+
+// 4 клички для голосования за имя.
+export async function generateNames({ character, stage }) {
+  const text = await ask(
+    "Придумай 4 коротких, симпатичных клички для кота-питомца группового чата. " +
+      "Верни ТОЛЬКО клички через запятую, по-русски, без нумерации и пояснений. " +
+      "Каждая — одно слово, до 14 символов.",
+    `Контекст: стадия «${stage}»${character ? `, характер: ${character}` : ""}.`,
+    40,
+    0.9
+  );
+  if (!text) return null;
+  return text
+    .split(/[,\n]+/)
+    .map((s) => s.replace(/[^\p{L}\p{N}\s-]/gu, "").trim())
+    .filter((s) => s.length >= 2 && s.length <= 14);
 }
 
 // Уникальный некролог про этот чат — на более качественной модели.
