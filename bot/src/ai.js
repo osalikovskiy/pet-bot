@@ -19,12 +19,12 @@ if (!aiEnabled) {
   console.warn("⚠️  AI-личность выключена (нет OPENAI_API_KEY или AI_ENABLED=false) — работают шаблоны.");
 }
 
-async function ask(system, user, maxTokens = 80, temperature = 0.75) {
+async function ask(system, user, maxTokens = 80, temperature = 0.75, model = config.openaiModel) {
   if (!aiEnabled) return null;
   try {
     const res = await client.chat.completions.create(
       {
-        model: config.openaiModel,
+        model,
         messages: [
           { role: "system", content: system },
           { role: "user", content: user },
@@ -32,7 +32,7 @@ async function ask(system, user, maxTokens = 80, temperature = 0.75) {
         max_tokens: maxTokens,
         temperature,
       },
-      { timeout: 8000 }
+      { timeout: 12000 }
     );
     const text = res.choices?.[0]?.message?.content?.trim();
     return text ? text.replace(/^["«»]+|["«»]+$/g, "") : null;
@@ -97,13 +97,16 @@ export async function morningLine({ character, mood, stage }) {
   );
 }
 
-// Уникальный некролог про этот чат.
+// Уникальный некролог про этот чат — на более качественной модели.
 export async function necrolog({ name, days, lastCarer, character }) {
   return ask(
-    "Ты пишешь трогательный, чуть драматичный, но тёплый некролог для общего питомца группового чата. " +
-      "2-3 коротких предложения на русском. Начни со свечи 🕯️. Без кавычек.",
+    "Ты пишешь трогательный, чуть драматичный, но тёплый и живой некролог для общего питомца группового чата. " +
+      "2–3 законченных предложения грамотным русским языком. Начни со свечи 🕯️. " +
+      "Передай тёплую грусть и характер питомца, упомяни срок жизни. Без кавычек, без канцелярита.",
     `Имя: ${name ?? "Питомец"}. Прожил дней: ${days}. ${persona(character)} ` +
-      `${lastCarer ? `Последним заботился: ${lastCarer}.` : "Под конец о нём забыли."}`,
-    160
+      `${lastCarer ? `Последним о нём заботился: ${lastCarer}.` : "Под конец о нём, увы, забыли."}`,
+    180,
+    0.8,
+    config.openaiNecrologModel
   );
 }

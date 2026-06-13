@@ -24,6 +24,8 @@ export const config = {
   // AI-личность через OpenAI (дешёвая модель). Без ключа — фолбэк на шаблоны.
   openaiApiKey: process.env.OPENAI_API_KEY,
   openaiModel: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+  // Некролог — самое эмоциональное место, даём модель получше.
+  openaiNecrologModel: process.env.OPENAI_NECROLOG_MODEL ?? "gpt-4o",
   aiEnabled: (process.env.AI_ENABLED ?? "true") !== "false",
 };
 
