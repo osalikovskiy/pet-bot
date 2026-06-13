@@ -64,15 +64,25 @@ export function applyDecay(pet, nowMs = Date.now()) {
 
 // Прибавки за действие поверх уже пересчитанных (decayed) метрик.
 // freshContributor — участник давно не проявлялся → бонус к счастью (разнообразие).
-// Возвращает { satiety, happiness, xp } — новые значения / приращение xp.
-export function applyAction(decayed, actionType, { freshContributor } = {}) {
+// memberCount — размер группы; масштабирует сытость чтобы нужно было несколько человек.
+// Возвращает { satiety, happiness, xpGain } — новые значения / приращение xp.
+export function applyAction(decayed, actionType, { freshContributor, memberCount } = {}) {
   const a = M.actions[actionType];
   if (!a) throw new Error(`Неизвестное действие: ${actionType}`);
 
   const diversityBonus = freshContributor ? M.diversity.happinessBonus : 0;
 
+  // Масштабируем прибавку к сытости под размер группы: чем больше участников,
+  // тем меньше даёт одно действие — нужно вовлекать больше людей.
+  let satietyGain = a.satiety ?? 0;
+  if (satietyGain > 0 && memberCount > 0) {
+    const { targetRatio, minParticipants } = M.scaling;
+    const target = Math.max(minParticipants, Math.round(memberCount * targetRatio));
+    satietyGain = (M.decay.satietyPerHour * 24) / target;
+  }
+
   return {
-    satiety: clamp(decayed.satiety + (a.satiety ?? 0)),
+    satiety: clamp(decayed.satiety + satietyGain),
     happiness: clamp(decayed.happiness + (a.happiness ?? 0) + diversityBonus),
     xpGain: a.xp ?? 0,
   };
