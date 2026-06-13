@@ -21,6 +21,10 @@ export const config = {
   apiPort: Number(process.env.API_PORT ?? 8080),
   // Короткое имя Mini App из BotFather (/newapp) — для deep-link в группах.
   miniappShortName: process.env.MINIAPP_SHORT_NAME,
+  // AI-личность через OpenAI (дешёвая модель). Без ключа — фолбэк на шаблоны.
+  openaiApiKey: process.env.OPENAI_API_KEY,
+  openaiModel: process.env.OPENAI_MODEL ?? "gpt-4o-mini",
+  aiEnabled: (process.env.AI_ENABLED ?? "true") !== "false",
 };
 
 // Supabase нужен с Фазы 1. Не валим бота, если не задан, — просто

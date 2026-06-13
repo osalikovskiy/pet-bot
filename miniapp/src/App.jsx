@@ -30,8 +30,15 @@ export default function App() {
     showPop(POP_EMOJI[action]);
     try {
       const res = await doAction(action);
-      setData((d) => ({ ...d, pet: res.pet, leaderboard: res.leaderboard }));
+      setData((d) => ({
+        ...d,
+        pet: res.pet,
+        leaderboard: res.leaderboard,
+        goal: res.goal ?? d.goal,
+        streak: res.streak ?? d.streak,
+      }));
       if (res.dead) setFlash("Питомец умер 💀");
+      else if (res.goalCompleted) setFlash("🎯 Цель дня выполнена! +счастье");
       else if (res.freshContributor) setFlash("✨ +бонус за разнообразие!");
     } catch (e) {
       setFlash("Ошибка: " + e.message);
@@ -95,13 +102,15 @@ export default function App() {
   if (error) return <Centered>⚠️ {error}</Centered>;
   if (!data) return <Centered>Загрузка…</Centered>;
 
-  const { pet, leaderboard, me, products } = data;
+  const { pet, leaderboard, me, products, goal, streak } = data;
   const dead = pet.state === "dead";
   const revivePrice = products?.revive_keep?.stars;
 
   return (
     <div className="app">
-      <PetStage pet={pet} pop={pop} />
+      <PetStage pet={pet} pop={pop} streak={streak} />
+
+      {goal && <GoalCard goal={goal} />}
 
       <div className="bars">
         <Bar label="🍖 Сытость" value={pet.satiety} color="#ff9f43" />
@@ -135,10 +144,11 @@ export default function App() {
   );
 }
 
-function PetStage({ pet, pop }) {
+function PetStage({ pet, pop, streak }) {
   return (
     <div className={`stage stage--${pet.stage}`}>
       <div className="stage-glow" />
+      {streak > 0 && <div className="streak-badge">🔥 {streak}</div>}
       <Pet pet={pet} />
       {pop && (
         <span key={pop.id} className="pop">
@@ -151,6 +161,24 @@ function PetStage({ pet, pop }) {
           {pet.name ? ` «${pet.name}»` : ""} · ур. {pet.level}
         </div>
         <div className="pet-mood">{moodText(pet)}</div>
+      </div>
+    </div>
+  );
+}
+
+function GoalCard({ goal }) {
+  const pct = Math.min(100, Math.round((goal.progress / goal.target) * 100));
+  return (
+    <div className={`goal ${goal.completed ? "goal--done" : ""}`}>
+      <div className="goal-head">
+        <span>🎯 Цель дня</span>
+        <span className="goal-count">
+          {goal.completed ? "✅" : `${goal.progress}/${goal.target}`}
+        </span>
+      </div>
+      <div className="goal-label">{goal.label}</div>
+      <div className="goal-track">
+        <div className="goal-fill" style={{ width: `${pct}%` }} />
       </div>
     </div>
   );

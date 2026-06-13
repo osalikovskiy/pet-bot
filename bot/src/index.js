@@ -9,11 +9,13 @@ import { metricsConfig as M } from "./metrics.config.js";
 import {
   ensureChatAndPet,
   syncPet,
+  getPetByChat,
   recordAction,
   revivePetKeep,
   tryReservePetReply,
   stageLabel,
 } from "./pets.js";
+import * as ai from "./ai.js";
 import { detectMention, matchTriggers, reactionEffect } from "./chat-signals.js";
 import { trackMessage, trackReaction, startAggregator } from "./chat-activity.js";
 import { startScheduler, tickChat } from "./scheduler.js";
@@ -156,7 +158,7 @@ function registerAction(command, actionType) {
   bot.command(command, async (ctx) => {
     if (!(await ensureGroupWithDb(ctx))) return;
     try {
-      const { pet, dead, freshContributor } = await recordAction(
+      const { pet, dead, freshContributor, goalCompleted } = await recordAction(
         ctx.chat.id,
         ctx.from.id,
         actionType,
@@ -171,7 +173,8 @@ function registerAction(command, actionType) {
         return;
       }
       const bonus = freshContributor ? "\n✨ +бонус за разнообразие (давно вас не было!)" : "";
-      await ctx.reply(`${ACTION_REPLY[actionType]}${bonus}\n\n${formatPet(pet)}`);
+      const goal = goalCompleted ? "\n🎯 Цель дня выполнена!" : "";
+      await ctx.reply(`${ACTION_REPLY[actionType]}${bonus}${goal}\n\n${formatPet(pet)}`);
     } catch (err) {
       console.error(`Ошибка /${command}:`, err);
       await ctx.reply("⚠️ Что-то пошло не так (ошибка БД).");
@@ -288,12 +291,18 @@ bot.on("message", async (ctx) => {
 
   trackMessage(ctx.chat.id, userId, { satiety, happiness }, mood, ctx.from.first_name);
 
-  // редкая точечная реплика на упоминание — под жёстким кулдауном
+  // редкая точечная реплика на упоминание — под жёстким кулдауном.
+  // Сначала пробуем AI-реплику в характере питомца, иначе шаблон.
   if (mentioned) {
     try {
       const cooldownMs = M.petReply.cooldownMinutes * 60_000;
       if (await tryReservePetReply(ctx.chat.id, cooldownMs)) {
-        const reply = MENTION_REPLIES[Math.floor(Math.random() * MENTION_REPLIES.length)];
+        let reply = null;
+        if (ai.aiEnabled) {
+          const pet = await getPetByChat(ctx.chat.id);
+          reply = await ai.petReply({ character: pet?.character, mood: pet?.mood });
+        }
+        reply = reply || MENTION_REPLIES[Math.floor(Math.random() * MENTION_REPLIES.length)];
         await ctx.reply(reply, { reply_to_message_id: ctx.message.message_id }).catch(() => {});
       }
     } catch (err) {

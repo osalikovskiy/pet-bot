@@ -91,6 +91,17 @@ export const metricsConfig = {
     { stage: "adult", minAgeHours: 168, minXp: 200 },
   ],
 
+  // --- Цели дня + стрики ----------------------------------------------------
+  goals: {
+    reward: { happiness: 20 }, // награда за выполнение цели дня
+    templates: [
+      { type: "care", min: 8, max: 14 }, // любые действия (feed/pet/play)
+      { type: "diversity", min: 3, max: 6 }, // разные участники (включая писавших)
+      { type: "feed", min: 5, max: 9 },
+      { type: "play", min: 4, max: 8 },
+    ],
+  },
+
   // --- Ежедневные события в чат (Фаза 4) ------------------------------------
   events: {
     schedulerIntervalMinutes: 5, // как часто воркер проверяет питомцев

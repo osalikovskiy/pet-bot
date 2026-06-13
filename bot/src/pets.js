@@ -5,6 +5,7 @@
 import { requireDb } from "./db.js";
 import { applyDecay, applyAction } from "./metrics.js";
 import { metricsConfig as M } from "./metrics.config.js";
+import { bumpGoal } from "./goals.js";
 
 // Идемпотентно: создаёт чат и питомца, если их ещё нет.
 // Возвращает { pet, created } — created=true, если питомец только что рождён.
@@ -118,7 +119,16 @@ export async function recordAction(chatId, userId, actionType, name) {
 
   await bumpMember(chatId, userId, actionType, member, name);
 
-  return { pet: updated, dead: false, freshContributor };
+  // прогресс цели дня + стрик (счастье-бонус начислится при выполнении)
+  let goalCompleted = false;
+  try {
+    const g = await bumpGoal(chatId, userId, actionType);
+    goalCompleted = g.justCompleted;
+  } catch (err) {
+    console.warn("Ошибка цели дня:", err.message);
+  }
+
+  return { pet: updated, dead: false, freshContributor, goalCompleted };
 }
 
 // Бесплатное воскрешение: питомец оживает, но теряет прогресс (уровень/опыт).

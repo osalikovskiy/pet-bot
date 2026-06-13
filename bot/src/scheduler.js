@@ -17,8 +17,14 @@ import {
 } from "./pets.js";
 import { nextStage } from "./metrics.js";
 import * as tpl from "./events.js";
+import * as ai from "./ai.js";
+import * as goals from "./goals.js";
 
 let timer = null;
+
+function ageDays(pet) {
+  return Math.max(1, Math.floor((Date.now() - new Date(pet.created_at).getTime()) / 86_400_000));
+}
 
 // Текущий час по таймзоне чата (с фолбэком на UTC при кривой tz).
 function localHour(tz) {
@@ -70,18 +76,55 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
     });
   };
 
-  // 1) Смерть + некролог — один раз, вне лимита.
+  // 1) Смерть + некролог — один раз, вне лимита. Сбрасываем стрик.
   if (pet.state === "dead") {
     if (!pet.death_announced) {
       const carer = await getLastCarer(chat.id);
-      if (await send(botApi, chat.id, tpl.necrolog(pet, carer))) {
+      const aiText = ai.aiEnabled
+        ? await ai.necrolog({
+            name: pet.name,
+            days: ageDays(pet),
+            lastCarer: carer?.name,
+            character: pet.character,
+          })
+        : null;
+      if (await send(botApi, chat.id, aiText || tpl.necrolog(pet, carer))) {
         await updatePet(pet.id, { death_announced: true });
+        await goals.resetStreak(chat.id).catch(() => {});
       }
     }
     return; // мёртвый — остальные события не нужны
   }
 
   const petUpdates = {};
+
+  // 0) Характер питомца (генерим один раз через AI, кладём в БД).
+  if (ai.aiEnabled && !pet.character) {
+    const character = await ai.generateCharacter({ stage: pet.stage, mood: pet.mood });
+    if (character) {
+      await updatePet(pet.id, { character });
+      pet.character = character;
+    }
+  }
+
+  // Перевод стрика на новый день + создание цели на сегодня.
+  try {
+    await goals.dailyRollover(chat.id, true);
+  } catch (err) {
+    console.warn("Ошибка перевода стрика:", err.message);
+  }
+
+  // Объявление о выполненной цели дня — один раз, вне фонового лимита.
+  try {
+    const gs = await goals.getGoalAndStreak(chat.id);
+    if (gs.goal?.completed && !gs.goal.announced) {
+      if (await send(botApi, chat.id, `🎉 Цель дня выполнена: ${gs.goal.label}! Питомец доволен 💛`)) {
+        await goals.markGoalAnnounced(gs.goal.id);
+      }
+    }
+  } catch (err) {
+    console.warn("Ошибка объявления цели:", err.message);
+  }
 
   // 2) Эволюция — вне лимита, один раз на стадию.
   const target = nextStage(pet);
@@ -121,12 +164,23 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
     petUpdates.warned_hungry = false;
   }
 
-  // 5) Утреннее пробуждение — раз в день.
+  // 5) Утреннее пробуждение — раз в день (AI-реплика + цель дня + стрик).
   const morningDue =
     chat.last_morning_at !== day &&
     (force || localHour(chat.timezone) >= M.events.morningHour);
   if (morningDue && canAmbient()) {
-    if (await send(botApi, chat.id, tpl.morning(pet))) {
+    const aiText = ai.aiEnabled
+      ? await ai.morningLine({ character: pet.character, mood: pet.mood, stage: pet.stage })
+      : null;
+    let text = aiText || tpl.morning(pet);
+    try {
+      const gs = await goals.getGoalAndStreak(chat.id);
+      if (gs.goal) text += `\n🎯 Цель дня: ${gs.goal.label}`;
+      if (gs.streak > 0) text += `\n🔥 Стрик: ${gs.streak} дн.`;
+    } catch {
+      // если цели недоступны — просто шлём приветствие
+    }
+    if (await send(botApi, chat.id, text)) {
       await updateChat(chat.id, { last_morning_at: day });
       await spendAmbient();
     }

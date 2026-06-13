@@ -10,6 +10,7 @@ import { config } from "./config.js";
 import { syncPet, recordAction, revivePetFree, getLeaderboard } from "./pets.js";
 import { PRODUCTS, createInvoiceLinkFor } from "./payments.js";
 import { createPendingTx } from "./transactions.js";
+import { getGoalAndStreak } from "./goals.js";
 
 const isDev = config.env !== "production";
 
@@ -57,11 +58,15 @@ export function startApiServer(botApi) {
       const pet = await syncPet(auth.chatId);
       if (!pet) return c.json({ error: "no_pet" }, 404);
       const leaderboard = await getLeaderboard(auth.chatId);
+      const goalStreak = await getGoalAndStreak(auth.chatId).catch(() => null);
       return c.json({
         pet,
         leaderboard,
         me: { userId: auth.userId },
         products: PRODUCTS,
+        goal: goalStreak?.goal ?? null,
+        streak: goalStreak?.streak ?? 0,
+        bestStreak: goalStreak?.bestStreak ?? 0,
       });
     } catch (err) {
       return errorResponse(c, err);
@@ -80,7 +85,13 @@ export function startApiServer(botApi) {
       const res = await recordAction(auth.chatId, auth.userId, action, auth.name);
       if (!res.pet) return c.json({ error: "no_pet" }, 404);
       const leaderboard = await getLeaderboard(auth.chatId);
-      return c.json({ ...res, leaderboard });
+      const goalStreak = await getGoalAndStreak(auth.chatId).catch(() => null);
+      return c.json({
+        ...res,
+        leaderboard,
+        goal: goalStreak?.goal ?? null,
+        streak: goalStreak?.streak ?? 0,
+      });
     } catch (err) {
       return errorResponse(c, err);
     }

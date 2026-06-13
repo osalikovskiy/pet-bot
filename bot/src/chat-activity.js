@@ -4,6 +4,7 @@
 
 import { metricsConfig as M } from "./metrics.config.js";
 import { applyActivityGains, bumpMemberMessages } from "./pets.js";
+import { bumpGoal } from "./goals.js";
 
 // chatId -> { satiety, happiness, messages, distinct:Set, byUser:Map, mood }
 const pending = new Map();
@@ -66,6 +67,14 @@ async function flush() {
       }
       if (b.byUser.size > 0) {
         await bumpMemberMessages(chatId, b.byUser);
+        // писавшие тоже считаются активными участниками дня (стрик/разнообразие)
+        for (const userId of b.byUser.keys()) {
+          try {
+            await bumpGoal(chatId, userId, "message");
+          } catch (err) {
+            console.warn("Ошибка цели (сообщение):", err.message);
+          }
+        }
       }
     } catch (err) {
       console.error(`Ошибка флаша активности чата ${chatId}:`, err.message);
