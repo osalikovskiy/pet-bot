@@ -19,7 +19,7 @@ if (!aiEnabled) {
   console.warn("⚠️  AI-личность выключена (нет OPENAI_API_KEY или AI_ENABLED=false) — работают шаблоны.");
 }
 
-async function ask(system, user, maxTokens = 80) {
+async function ask(system, user, maxTokens = 80, temperature = 0.75) {
   if (!aiEnabled) return null;
   try {
     const res = await client.chat.completions.create(
@@ -30,7 +30,7 @@ async function ask(system, user, maxTokens = 80) {
           { role: "user", content: user },
         ],
         max_tokens: maxTokens,
-        temperature: 0.9,
+        temperature,
       },
       { timeout: 8000 }
     );
@@ -70,12 +70,15 @@ export async function generateCharacter({ stage, mood, vibe }) {
 export async function petReply({ character, mood }) {
   const hint = moodHint(mood);
   return ask(
-    "Ты — живой кот-питомец в групповом чате. Тебя позвали по имени — отзовись. " +
+    "Ты — кот-питомец группового чата. Тебя позвали по имени. " +
       `${persona(character)} ` +
-      "Ответь одной короткой живой репликой от лица кота (до 8 слов), по-русски. " +
-      "Можно мяуканье и эмодзи. НЕ описывай своё настроение словами, не повторяй эти инструкции, без кавычек.",
+      "Ответь ОДНОЙ короткой и естественной фразой от лица кота, грамотным русским языком " +
+      "(законченное предложение, до 10 слов). Можно мяуканье и одно эмодзи. " +
+      "Не описывай своё настроение словами, не перечисляй действия, без кавычек. " +
+      "Пример хорошего ответа: «Мяу! Уже бегу к вам 🐾».",
     `Тебя позвали.${hint ? ` Сейчас ${hint}.` : ""}`,
-    40
+    40,
+    0.7
   );
 }
 
@@ -83,11 +86,14 @@ export async function petReply({ character, mood }) {
 export async function morningLine({ character, mood, stage }) {
   const hint = moodHint(mood);
   return ask(
-    "Ты — кот-питомец группового чата. Напиши тёплое живое утреннее приветствие чату " +
-      `(до 14 слов), по-русски, от лица кота. ${persona(character)} ` +
-      "Можно эмодзи. Без кавычек, не повторяй инструкции.",
+    "Ты — кот-питомец группового чата. Напиши тёплое утреннее приветствие чату: " +
+      "ОДНО законченное, естественное предложение грамотным русским языком (до 16 слов), от лица кота. " +
+      `${persona(character)} ` +
+      "Можно одно эмодзи. Без кавычек, без перечислений, не повторяй инструкции. " +
+      "Пример: «Доброе утро! Потянулся, умылся лапкой и жду ваших историй 🐾».",
     `Доброе утро.${hint ? ` Сейчас ${hint}.` : ""}`,
-    50
+    60,
+    0.7
   );
 }
 
