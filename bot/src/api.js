@@ -7,7 +7,7 @@ import { cors } from "hono/cors";
 import { serve } from "@hono/node-server";
 import { validateInitData } from "./auth.js";
 import { config } from "./config.js";
-import { syncPet, recordAction, revivePetFree, getLeaderboard } from "./pets.js";
+import { syncPet, recordAction, revivePetFree, getLeaderboard, getUserDoneToday } from "./pets.js";
 import { PRODUCTS, createInvoiceLinkFor } from "./payments.js";
 import { createPendingTx } from "./transactions.js";
 import { getGoalAndStreak } from "./goals.js";
@@ -58,9 +58,12 @@ export function startApiServer(botApi) {
       await assertMember(auth);
       const pet = await syncPet(auth.chatId);
       if (!pet) return c.json({ error: "no_pet" }, 404);
-      const leaderboard = await getLeaderboard(auth.chatId);
-      const goalStreak = await getGoalAndStreak(auth.chatId).catch(() => null);
-      const battle = await getMyBattle(auth.chatId).catch(() => null);
+      const [leaderboard, goalStreak, battle, doneToday] = await Promise.all([
+        getLeaderboard(auth.chatId),
+        getGoalAndStreak(auth.chatId).catch(() => null),
+        getMyBattle(auth.chatId).catch(() => null),
+        getUserDoneToday(auth.chatId, auth.userId).catch(() => null),
+      ]);
       return c.json({
         pet,
         leaderboard,
@@ -70,6 +73,7 @@ export function startApiServer(botApi) {
         streak: goalStreak?.streak ?? 0,
         bestStreak: goalStreak?.bestStreak ?? 0,
         battle,
+        doneToday: doneToday ?? { feed: false, pet: false, play: false },
       });
     } catch (err) {
       return errorResponse(c, err);
@@ -87,13 +91,17 @@ export function startApiServer(botApi) {
       }
       const res = await recordAction(auth.chatId, auth.userId, action, auth.name);
       if (!res.pet) return c.json({ error: "no_pet" }, 404);
-      const leaderboard = await getLeaderboard(auth.chatId);
-      const goalStreak = await getGoalAndStreak(auth.chatId).catch(() => null);
+      const [leaderboard, goalStreak, doneToday] = await Promise.all([
+        getLeaderboard(auth.chatId),
+        getGoalAndStreak(auth.chatId).catch(() => null),
+        getUserDoneToday(auth.chatId, auth.userId).catch(() => null),
+      ]);
       return c.json({
         ...res,
         leaderboard,
         goal: goalStreak?.goal ?? null,
         streak: goalStreak?.streak ?? 0,
+        doneToday: doneToday ?? { feed: false, pet: false, play: false },
       });
     } catch (err) {
       return errorResponse(c, err);
