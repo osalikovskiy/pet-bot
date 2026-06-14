@@ -45,8 +45,15 @@ export async function ensureGoal(chatId, day = todayUTC()) {
   if (error) throw error;
   if (existing) return existing;
 
+  // Масштабируем цель под размер группы: нужно вовлечь ~30% участников.
+  const { data: chat } = await db.from("chats").select("member_count").eq("id", chatId).maybeSingle();
+  const memberCount = chat?.member_count ?? 0;
+  const { targetRatio, minParticipants } = M.scaling;
+  const targetP = Math.max(minParticipants, Math.round((memberCount || minParticipants) * targetRatio));
+
   const t = M.goals.templates[randint(0, M.goals.templates.length - 1)];
-  const target = randint(t.min, t.max);
+  const raw = t.perParticipant * targetP;
+  const target = Math.max(t.min, Math.min(t.max, raw));
   const { data, error: insErr } = await db
     .from("goals")
     .insert({ chat_id: chatId, day, type: t.type, target })

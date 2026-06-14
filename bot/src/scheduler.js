@@ -14,6 +14,7 @@ import {
   getActiveChats,
   getChatRow,
   getLastCarer,
+  refreshMemberCount,
 } from "./pets.js";
 import { nextStage } from "./metrics.js";
 import * as tpl from "./events.js";
@@ -109,17 +110,23 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
     }
   }
 
-  // Имя питомца через голосование: создаём опрос, позже закрываем.
+  // Имя питомца — двухфазное голосование: сбор предложений → Telegram Poll.
   try {
     if (!pet.name) {
       const poll = await naming.getPoll(chat.id);
       if (!poll) {
-        await naming.createNamingPoll(botApi, chat.id, pet);
-      } else if (force || naming.pollAgeMinutes(poll) >= M.naming.closeAfterMinutes) {
-        const name = await naming.closeNamingPoll(botApi, chat.id);
-        if (name) {
-          await send(botApi, chat.id, `🎉 Питомца назвали: ${name}!`);
-          pet.name = name;
+        await naming.startCollecting(botApi, chat.id, pet);
+      } else if (poll.phase === "collecting") {
+        if (force || naming.collectingAgeMinutes(poll) >= M.naming.collectingMinutes) {
+          await naming.transitionToVoting(botApi, chat.id, poll, pet);
+        }
+      } else {
+        if (force || naming.votingAgeMinutes(poll) >= M.naming.closeAfterMinutes) {
+          const name = await naming.closeNamingPoll(botApi, chat.id);
+          if (name) {
+            await send(botApi, chat.id, `🎉 Питомца назвали: ${name}!`);
+            pet.name = name;
+          }
         }
       }
     }
@@ -154,7 +161,19 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
     pet.stage = target;
   }
 
-  // 3) При смерти (критическое здоровье).
+  // 3а) Агония — SOS каждые sosIntervalMinutes, вне фонового бюджета.
+  // Экстренное кормление от любого участника снимает суточный лимит (см. pets.js).
+  if (pet.health < M.events.agonyHealthBelow) {
+    const lastSos = pet.last_sos_at ? new Date(pet.last_sos_at).getTime() : 0;
+    const sosDue = force || Date.now() - lastSos >= M.events.sosIntervalMinutes * 60_000;
+    if (sosDue) {
+      if (await send(botApi, chat.id, tpl.sos(pet))) {
+        await updatePet(pet.id, { last_sos_at: new Date().toISOString() });
+      }
+    }
+  }
+
+  // 3б) При смерти (критическое здоровье) — разовое предупреждение.
   if (pet.health < M.events.criticalHealthBelow) {
     if (!pet.warned_critical && canAmbient()) {
       if (await send(botApi, chat.id, tpl.critical(pet))) {
@@ -188,6 +207,12 @@ export async function runChecksForChat(botApi, chat, pet, { force = false } = {}
   const morningDue =
     chat.last_morning_at !== day &&
     (force || localHour(chat.timezone) >= M.events.morningHour);
+
+  // Обновляем количество участников раз в день вместе с утренним тиком.
+  if (morningDue || force) {
+    await refreshMemberCount(botApi, chat.id);
+  }
+
   if (morningDue && canAmbient()) {
     const aiText = ai.aiEnabled
       ? await ai.morningLine({ character: pet.character, mood: pet.mood, stage: pet.stage, name: pet.name })

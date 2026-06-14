@@ -10,9 +10,13 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [flash, setFlash] = useState(null); // подсказка после действия
   const [pop, setPop] = useState(null); // всплывающий эмодзи-отклик
+  const [doneToday, setDoneToday] = useState({ feed: false, pet: false, play: false });
 
   useEffect(() => {
-    fetchPet().then(setData).catch((e) => setError(e.message));
+    fetchPet().then((d) => {
+      setData(d);
+      if (d.doneToday) setDoneToday(d.doneToday);
+    }).catch((e) => setError(e.message));
   }, []);
 
   const POP_EMOJI = { feed: "🍖", pet: "💛", play: "🎾" };
@@ -30,6 +34,11 @@ export default function App() {
     showPop(POP_EMOJI[action]);
     try {
       const res = await doAction(action);
+      if (res.doneToday) setDoneToday(res.doneToday);
+      if (res.dailyLimit) {
+        setFlash("Ты уже делал это сегодня — дай другим тоже!");
+        return;
+      }
       setData((d) => ({
         ...d,
         pet: res.pet,
@@ -90,16 +99,40 @@ export default function App() {
   }
 
   // Перечитывает питомца, пока он не оживёт (выдача после оплаты асинхронна).
+  // 15 попыток × 2с = 30 секунд — хватает даже при медленном боте.
   async function refreshUntilAlive() {
-    for (let i = 0; i < 5; i++) {
-      await new Promise((r) => setTimeout(r, 1000));
+    for (let i = 0; i < 15; i++) {
+      await new Promise((r) => setTimeout(r, 2000));
       const fresh = await fetchPet();
       setData(fresh);
       if (fresh.pet.state !== "dead") return;
     }
+    setFlash("Питомец ещё не ожил — обнови страницу через минуту.");
   }
 
-  if (error) return <Centered>⚠️ {error}</Centered>;
+  // Сколько секунд до 00:00 UTC.
+  function secsToMidnightUTC() {
+    const now = new Date();
+    const midnight = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1));
+    return Math.round((midnight - now) / 1000);
+  }
+  function hhmm(secs) {
+    const h = Math.floor(secs / 3600);
+    const m = Math.floor((secs % 3600) / 60);
+    return h > 0 ? `${h}ч ${m}м` : `${m}м`;
+  }
+
+  if (error) return (
+    <Centered>
+      <div>
+        <div>⚠️ {error}</div>
+        <button className="revive" style={{ marginTop: 16 }} onClick={() => {
+          setError(null);
+          fetchPet().then((d) => { setData(d); if (d.doneToday) setDoneToday(d.doneToday); }).catch((e) => setError(e.message));
+        }}>Обновить</button>
+      </div>
+    </Centered>
+  );
   if (!data) return <Centered>Загрузка…</Centered>;
 
   const { pet, leaderboard, me, products, goal, streak, battle } = data;
@@ -122,6 +155,10 @@ export default function App() {
 
       {flash && <div className="flash">{flash}</div>}
 
+      {!dead && (doneToday.feed || doneToday.pet || doneToday.play) && (
+        <div className="done-hint">🔄 Сбросится через {hhmm(secsToMidnightUTC())} (00:00 UTC)</div>
+      )}
+
       {dead ? (
         <div className="dead-actions">
           <button className="buy" onClick={onPaidRevive} disabled={busy}>
@@ -133,9 +170,9 @@ export default function App() {
         </div>
       ) : (
         <div className="actions">
-          <ActionButton emoji="🍖" label="Покормить" onClick={() => onAction("feed")} busy={busy} />
-          <ActionButton emoji="🤚" label="Погладить" onClick={() => onAction("pet")} busy={busy} />
-          <ActionButton emoji="🎾" label="Поиграть" onClick={() => onAction("play")} busy={busy} />
+          <ActionButton emoji="🍖" label="Покормить" onClick={() => onAction("feed")} busy={busy} done={doneToday.feed} />
+          <ActionButton emoji="🤚" label="Погладить" onClick={() => onAction("pet")} busy={busy} done={doneToday.pet} />
+          <ActionButton emoji="🎾" label="Поиграть" onClick={() => onAction("play")} busy={busy} done={doneToday.play} />
         </div>
       )}
 
@@ -224,10 +261,14 @@ function Bar({ label, value, color }) {
   );
 }
 
-function ActionButton({ emoji, label, onClick, busy }) {
+function ActionButton({ emoji, label, onClick, busy, done }) {
   return (
-    <button className="action" onClick={onClick} disabled={busy}>
-      <span className="action-emoji">{emoji}</span>
+    <button
+      className={`action${done ? " action--done" : ""}`}
+      onClick={onClick}
+      disabled={busy || done}
+    >
+      <span className="action-emoji">{done ? "✅" : emoji}</span>
       <span>{label}</span>
     </button>
   );
