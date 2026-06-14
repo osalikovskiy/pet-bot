@@ -80,7 +80,7 @@ export async function syncPet(chatId) {
 
 // Действие участника над питомцем: 'feed' | 'pet' | 'play'.
 // Сначала ленивый пересчёт, затем прибавки, затем запись + счётчики участника.
-// Возвращает { pet, dead, freshContributor }.
+// Возвращает { pet, dead, dailyLimit, freshContributor, goalCompleted }.
 export async function recordAction(chatId, userId, actionType, name) {
   const db = requireDb();
   const pet = await getPetByChat(chatId);
@@ -88,18 +88,35 @@ export async function recordAction(chatId, userId, actionType, name) {
 
   const decayed = applyDecay(pet);
   if (decayed.state === "dead") {
-    // мёртвого нельзя кормить — нужно воскрешение (Фаза 5)
     return { pet: { ...pet, ...decayed }, dead: true };
   }
 
-  // «Свежий» участник (для бонуса за разнообразие): давно не действовал.
   const member = await getMember(chatId, userId);
-  const windowMs = M.diversity.windowHours * 3_600_000;
-  const freshContributor =
-    !member?.last_action_at ||
-    Date.now() - new Date(member.last_action_at).getTime() >= windowMs;
 
-  const gained = applyAction(decayed, actionType, { freshContributor });
+  // Суточный лимит: одно действие каждого типа в день (по UTC).
+  const today = new Date().toISOString().slice(0, 10);
+  const lastAtCol = { feed: "last_feed_at", pet: "last_pet_at", play: "last_play_at" };
+  const lastAt = member?.[lastAtCol[actionType]];
+
+  // Экстренное кормление: если питомец при смерти, суточный лимит на feed снят.
+  const emergency = actionType === "feed" && decayed.health < M.events.criticalHealthBelow;
+  if (lastAt && lastAt.slice(0, 10) === today && !emergency) {
+    return { pet: { ...pet, ...decayed }, dailyLimit: true };
+  }
+
+  // Бонус за разнообразие — только за ПЕРВОЕ действие дня от этого участника.
+  // Иначе один человек может получить бонус 3 раза, разнеся свои 3 действия на 6ч.
+  const anyDoneToday =
+    member?.last_feed_at?.slice(0, 10) === today ||
+    member?.last_pet_at?.slice(0, 10) === today ||
+    member?.last_play_at?.slice(0, 10) === today;
+  const freshContributor = !anyDoneToday;
+
+  // Размер группы для масштабирования сытости.
+  const chat = await getChatRow(chatId);
+  const memberCount = chat?.member_count ?? 0;
+
+  const gained = applyAction(decayed, actionType, { freshContributor, memberCount });
 
   const { data: updated, error } = await db
     .from("pets")
@@ -128,7 +145,7 @@ export async function recordAction(chatId, userId, actionType, name) {
     console.warn("Ошибка цели дня:", err.message);
   }
 
-  return { pet: updated, dead: false, freshContributor, goalCompleted };
+  return { pet: updated, dead: false, freshContributor, goalCompleted, emergency };
 }
 
 // Бесплатное воскрешение: питомец оживает, но теряет прогресс (уровень/опыт).
@@ -359,10 +376,17 @@ const ACTION_COLUMN = {
   play: "play_count",
 };
 
+const LAST_ACTION_COL = {
+  feed: "last_feed_at",
+  pet: "last_pet_at",
+  play: "last_play_at",
+};
+
 // Инкремент счётчика действия участника + отметка времени (read-modify-write).
 async function bumpMember(chatId, userId, actionType, existing, name) {
   const db = requireDb();
   const col = ACTION_COLUMN[actionType];
+  const now = new Date().toISOString();
   const row = {
     chat_id: chatId,
     user_id: userId,
@@ -370,14 +394,36 @@ async function bumpMember(chatId, userId, actionType, existing, name) {
     feed_count: existing?.feed_count ?? 0,
     pet_count: existing?.pet_count ?? 0,
     play_count: existing?.play_count ?? 0,
-    last_action_at: new Date().toISOString(),
+    last_action_at: now,
   };
   row[col] = (existing?.[col] ?? 0) + 1;
+  row[LAST_ACTION_COL[actionType]] = now;
 
   const { error } = await db
     .from("members")
     .upsert(row, { onConflict: "chat_id,user_id" });
   if (error) throw error;
+}
+
+// Какие действия пользователь уже сделал сегодня (UTC). Для Mini App — дизейблим кнопки.
+export async function getUserDoneToday(chatId, userId) {
+  const member = await getMember(chatId, userId);
+  const today = new Date().toISOString().slice(0, 10);
+  return {
+    feed: member?.last_feed_at?.slice(0, 10) === today,
+    pet: member?.last_pet_at?.slice(0, 10) === today,
+    play: member?.last_play_at?.slice(0, 10) === today,
+  };
+}
+
+// Обновляет member_count чата через Telegram API. Вызывается планировщиком раз в день.
+export async function refreshMemberCount(botApi, chatId) {
+  try {
+    const count = await botApi.getChatMemberCount(chatId);
+    await updateChat(chatId, { member_count: count });
+  } catch (err) {
+    console.warn(`Не удалось получить member_count для ${chatId}:`, err.message);
+  }
 }
 
 // Человекочитаемое название стадии.

@@ -54,6 +54,16 @@ export function evolution(pet, stage) {
   return byStage[stage] ?? `✨ Питомец эволюционировал: ${stage}!`;
 }
 
+// Агония — SOS каждые 2 часа пока питомец умирает. Вне фонового лимита.
+export function sos(pet) {
+  const hp = Math.round(pet.health);
+  return pick([
+    `🆘 ${petName(pet)} умирает (здоровье ${hp}/100)! Покормите его прямо сейчас — /feed`,
+    `💔 Осталось совсем мало… здоровье ${hp}/100. Кто-нибудь, покормите питомца! /feed`,
+    `😰 ${petName(pet)} задыхается (${hp}/100 HP). Экстренное кормление снимает дневной лимит!`,
+  ]);
+}
+
 // Некролог — драматичное прощание (без AI; шаблон с фактами).
 export function necrolog(pet, carer) {
   const days = ageDays(pet);
