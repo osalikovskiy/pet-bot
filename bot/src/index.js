@@ -17,10 +17,11 @@ import {
 } from "./pets.js";
 import * as ai from "./ai.js";
 import { detectMention, matchTriggers, reactionEffect } from "./chat-signals.js";
-import { trackMessage, trackReaction, startAggregator } from "./chat-activity.js";
+import { trackMessage, trackReaction, startAggregator, pushMessage, getRecentMessages } from "./chat-activity.js";
 import { startScheduler, tickChat, forceBattles } from "./scheduler.js";
 import { startApiServer } from "./api.js";
 import { markTxPaid } from "./transactions.js";
+import * as naming from "./naming.js";
 
 const bot = new Bot(config.botToken);
 
@@ -158,7 +159,7 @@ function registerAction(command, actionType) {
   bot.command(command, async (ctx) => {
     if (!(await ensureGroupWithDb(ctx))) return;
     try {
-      const { pet, dead, freshContributor, goalCompleted } = await recordAction(
+      const { pet, dead, dailyLimit, freshContributor, goalCompleted } = await recordAction(
         ctx.chat.id,
         ctx.from.id,
         actionType,
@@ -172,9 +173,14 @@ function registerAction(command, actionType) {
         await ctx.reply("💀 Питомец умер. Его уже не покормить — нужно воскрешение (скоро).");
         return;
       }
-      const bonus = freshContributor ? "\n✨ +бонус за разнообразие (давно вас не было!)" : "";
+      if (dailyLimit) {
+        await ctx.reply("Ты уже делал это сегодня 🙂 Дай другим тоже позаботиться о питомце!");
+        return;
+      }
+      const bonus = freshContributor ? "\n✨ +бонус за разнообразие!" : "";
+      const emerg = emergency ? "\n🆘 Экстренное кормление — лимит снят!" : "";
       const goal = goalCompleted ? "\n🎯 Цель дня выполнена!" : "";
-      await ctx.reply(`${ACTION_REPLY[actionType]}${bonus}${goal}\n\n${formatPet(pet)}`);
+      await ctx.reply(`${ACTION_REPLY[actionType]}${emerg}${bonus}${goal}\n\n${formatPet(pet)}`);
     } catch (err) {
       console.error(`Ошибка /${command}:`, err);
       await ctx.reply("⚠️ Что-то пошло не так (ошибка БД).");
@@ -230,6 +236,32 @@ bot.on("message:successful_payment", async (ctx) => {
     }
   } catch (err) {
     console.error("Ошибка выдачи после оплаты:", err);
+  }
+});
+
+// /name <кличка> — предложить имя питомцу во время фазы сбора.
+bot.command("name", async (ctx) => {
+  if (!(await ensureGroupWithDb(ctx))) return;
+  const suggestion = ctx.match?.trim();
+  if (!suggestion) {
+    await ctx.reply("Напиши имя для питомца: /name Барсик");
+    return;
+  }
+  try {
+    const result = await naming.submitSuggestion(ctx.chat.id, ctx.from.id, suggestion);
+    const replies = {
+      no_poll: "Голосование за имя ещё не началось — питомец ещё не вылупился?",
+      not_collecting: "Сбор имён уже закрыт — сейчас идёт голосование.",
+      duplicate: `«${suggestion}» уже есть в списке.`,
+      limit: `Ты уже предложил максимум вариантов.`,
+      full: "В списке уже 10 вариантов — больше не поместится.",
+      too_short: "Слишком короткое имя, минимум 2 символа.",
+      ok: `✅ Принято: «${suggestion}»`,
+    };
+    await ctx.reply(replies[result] ?? "Что-то пошло не так.");
+  } catch (err) {
+    console.error("Ошибка /name:", err);
+    await ctx.reply("⚠️ Не удалось принять предложение (ошибка БД).");
   }
 });
 
@@ -290,6 +322,7 @@ bot.on("message", async (ctx) => {
 
   const text = ctx.message.text || ctx.message.caption || "";
   const userId = ctx.from.id;
+  const fromName = ctx.from.first_name ?? "Участник";
 
   let satiety = M.chat.perMessage.satiety;
   let happiness = M.chat.perMessage.happiness;
@@ -308,18 +341,33 @@ bot.on("message", async (ctx) => {
     ctx.message.reply_to_message?.from?.id === botId;
   if (mentioned) happiness += M.mention.happinessBonus;
 
-  trackMessage(ctx.chat.id, userId, { satiety, happiness }, mood, ctx.from.first_name);
+  // Пишем в буфер ДО обработки упоминания — чтобы само сообщение с тегом
+  // тоже попало в контекст (оно уже последнее в буфере).
+  if (text) pushMessage(ctx.chat.id, text, fromName);
 
-  // редкая точечная реплика на упоминание — под жёстким кулдауном.
-  // Сначала пробуем AI-реплику в характере питомца, иначе шаблон.
+  trackMessage(ctx.chat.id, userId, { satiety, happiness }, mood, fromName);
+
+  // Реплика на упоминание — под жёстким кулдауном.
+  // Читает буфер последних сообщений и отвечает по контексту через AI.
   if (mentioned) {
     try {
       const cooldownMs = M.petReply.cooldownMinutes * 60_000;
-      if (await tryReservePetReply(ctx.chat.id, cooldownMs)) {
+      const canReply = cooldownMs === 0 || await tryReservePetReply(ctx.chat.id, cooldownMs);
+      if (canReply) {
         let reply = null;
         if (ai.aiEnabled) {
           const pet = await getPetByChat(ctx.chat.id);
-          reply = await ai.petReply({ character: pet?.character, mood: pet?.mood, name: pet?.name });
+          const directText = text
+            .replace(new RegExp(`@${botUsername}`, "gi"), "")
+            .trim();
+          const context = getRecentMessages(ctx.chat.id);
+          reply = await ai.contextReply({
+            context,
+            directText: directText || null,
+            character: pet?.character,
+            mood: pet?.mood,
+            name: pet?.name,
+          });
         }
         reply = reply || MENTION_REPLIES[Math.floor(Math.random() * MENTION_REPLIES.length)];
         await ctx.reply(reply, { reply_to_message_id: ctx.message.message_id }).catch(() => {});

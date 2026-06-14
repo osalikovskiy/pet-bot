@@ -122,6 +122,35 @@ export async function generateNames({ character, stage }) {
     .filter((s) => s.length >= 2 && s.length <= 14);
 }
 
+// Ответ на обращение с учётом контекста чата.
+// context — последние сообщения [{ name, text }], directText — что написали питомцу.
+// Приватность: тексты уходят в OpenAI но НЕ сохраняются в БД.
+export async function contextReply({ context, directText, character, mood, name }) {
+  const hint = moodHint(mood);
+
+  // Форматируем контекст чата: последние сообщения как диалог.
+  const contextBlock = context.length
+    ? context.map((m) => `${m.name}: ${m.text}`).join("\n")
+    : null;
+
+  const system =
+    "Ты — кот-питомец группового чата, живой участник разговора. " +
+    `${intro({ name, character })}` +
+    "Отвечай ОДНОЙ короткой фразой (до 15 слов) грамотным русским языком от лица кота. " +
+    "Если тебе задали вопрос — ответь на него в образе кота. " +
+    "Если просто позвали — отреагируй на тему разговора. " +
+    "Можно одно эмодзи, можно мяуканье. Без кавычек, без описания действий. " +
+    "Ты часть этого чата — говори естественно, как свой.";
+
+  const userParts = [];
+  if (contextBlock) userParts.push(`Последние сообщения чата:\n${contextBlock}`);
+  if (directText) userParts.push(`Тебе написали напрямую: «${directText}»`);
+  else userParts.push("Тебя просто позвали.");
+  if (hint) userParts.push(`Твоё настроение сейчас: ${hint}.`);
+
+  return ask(system, userParts.join("\n\n"), 60, 0.8);
+}
+
 // Уникальный некролог про этот чат — на более качественной модели.
 export async function necrolog({ name, days, lastCarer, character }) {
   return ask(

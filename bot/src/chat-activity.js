@@ -4,10 +4,27 @@
 
 import { metricsConfig as M } from "./metrics.config.js";
 import { applyActivityGains, bumpMemberMessages } from "./pets.js";
-import { bumpGoal } from "./goals.js";
 
 // chatId -> { satiety, happiness, messages, distinct:Set, byUser:Map, mood }
 const pending = new Map();
+
+// Буфер последних сообщений для AI-контекста. Не хранится в БД — только в памяти.
+// chatId -> [{ name, text }], максимум MESSAGE_BUFFER_SIZE записей (FIFO).
+const MESSAGE_BUFFER_SIZE = 10;
+const messageBuffer = new Map();
+
+export function pushMessage(chatId, text, name) {
+  if (!text?.trim()) return;
+  let buf = messageBuffer.get(chatId);
+  if (!buf) { buf = []; messageBuffer.set(chatId, buf); }
+  buf.push({ name: name ?? "Участник", text: text.slice(0, 300) });
+  if (buf.length > MESSAGE_BUFFER_SIZE) buf.shift();
+}
+
+// Возвращает копию буфера (без последнего сообщения — оно передаётся отдельно).
+export function getRecentMessages(chatId) {
+  return [...(messageBuffer.get(chatId) ?? [])];
+}
 let timer = null;
 
 function bucket(chatId) {
@@ -67,14 +84,8 @@ async function flush() {
       }
       if (b.byUser.size > 0) {
         await bumpMemberMessages(chatId, b.byUser);
-        // писавшие тоже считаются активными участниками дня (стрик/разнообразие)
-        for (const userId of b.byUser.keys()) {
-          try {
-            await bumpGoal(chatId, userId, "message");
-          } catch (err) {
-            console.warn("Ошибка цели (сообщение):", err.message);
-          }
-        }
+        // Сообщения кормят питомца пассивно (gains выше), но не засчитываются
+        // как «забота» — только feed/pet/play двигают цели и разнообразие.
       }
     } catch (err) {
       console.error(`Ошибка флаша активности чата ${chatId}:`, err.message);
