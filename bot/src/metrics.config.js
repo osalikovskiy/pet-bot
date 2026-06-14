@@ -79,11 +79,13 @@ export const metricsConfig = {
   mention: { happinessBonus: 5 },
 
   // Питомец комментирует чат — с ЖЁСТКИМ лимитом, чтобы не спамить.
-  petReply: { cooldownMinutes: 90 },
+  petReply: { cooldownMinutes: 0 }, // 0 = без кулдауна
 
-  // --- Имя питомца (голосование) --------------------------------------------
+  // --- Имя питомца (двухфазное голосование) ---------------------------------
   naming: {
-    closeAfterMinutes: 60, // через сколько закрыть голосование и присвоить имя
+    collectingMinutes: 180, // фаза сбора предложений (3 часа)
+    closeAfterMinutes: 60,  // фаза голосования в Telegram Poll (1 час)
+    maxSuggestionsPerUser: 2, // лимит предложений от одного участника
   },
 
   // --- Межчатовые баттлы ----------------------------------------------------
@@ -105,13 +107,15 @@ export const metricsConfig = {
   ],
 
   // --- Цели дня + стрики ----------------------------------------------------
+  // target = perParticipant * targetParticipants (масштабируется по member_count).
+  // min/max — абсолютные границы безопасности на крайних случаях.
   goals: {
     reward: { happiness: 20 }, // награда за выполнение цели дня
     templates: [
-      { type: "care", min: 8, max: 14 }, // любые действия (feed/pet/play)
-      { type: "diversity", min: 3, max: 6 }, // разные участники (включая писавших)
-      { type: "feed", min: 5, max: 9 },
-      { type: "play", min: 4, max: 8 },
+      { type: "care",      perParticipant: 3, min: 2, max: 30 }, // по 3 действия на участника
+      { type: "diversity", perParticipant: 1, min: 2, max: 15 }, // уникальные участники
+      { type: "feed",      perParticipant: 1, min: 2, max: 15 },
+      { type: "play",      perParticipant: 1, min: 2, max: 15 },
     ],
   },
 
@@ -121,8 +125,19 @@ export const metricsConfig = {
     maxAmbientPerDay: 2, // жёсткий лимит «фоновых» событий в день на чат
     morningHour: 9, // час (по таймзоне чата) для утреннего пробуждения
     hungerSatietyBelow: 25, // ниже — предупреждаем о голоде
-    criticalHealthBelow: 15, // ниже — «при смерти»
+    criticalHealthBelow: 15, // ниже — «при смерти» (предупреждение)
+    agonyHealthBelow: 8,     // ниже — агония: SOS каждые 2ч вне лимита
+    sosIntervalMinutes: 120, // интервал между SOS-сообщениями в агонии
     recoverBuffer: 10, // насколько выше порога нужно подняться, чтобы сбросить флаг
+  },
+
+  // --- Масштабирование действий по размеру группы --------------------------
+  // Чем больше группа, тем меньше сытости даёт одно кормление — чтобы питомец
+  // выжил, нужно вовлечь ~targetRatio участников. Маленьким группам проще.
+  // Формула: feedValue = satietyPerHour * 24 / max(minParticipants, round(memberCount * targetRatio))
+  scaling: {
+    targetRatio: 0.3,      // нужно 30% группы чтобы питомец выжил
+    minParticipants: 2,    // минимум 2 участника даже в группе из 1–6 человек
   },
 
   max: 100,
