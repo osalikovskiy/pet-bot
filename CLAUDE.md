@@ -49,7 +49,6 @@ HTTP API, Mini App (React), метрики, реакции на переписк
 - [docs/game-mechanics.md](docs/game-mechanics.md) — игровой цикл, состояния, эволюция.
 - [docs/architecture.md](docs/architecture.md) — стек, приватность, тики метрик.
 - [docs/database-schema.md](docs/database-schema.md) — схема таблиц Supabase.
-- [docs/monetization.md](docs/monetization.md) — Telegram Stars, что продаём.
 - [docs/mvp.md](docs/mvp.md) — границы MVP и метрики успеха.
 - [docs/plan-to-mvp.md](docs/plan-to-mvp.md) — пошаговый план реализации до MVP.
 - [docs/risks.md](docs/risks.md) — риски и их закрытие.
