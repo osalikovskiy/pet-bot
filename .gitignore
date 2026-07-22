@@ -18,3 +18,10 @@ npm-debug.log*
 
 # os
 .DS_Store
+
+# IDE
+.vscode/
+.idea/
+
+# local-only reports (AI council sessions etc.) - never for the repo
+council-*

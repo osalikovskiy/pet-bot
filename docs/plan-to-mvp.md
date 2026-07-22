@@ -95,7 +95,6 @@ D1/D7 retention + хотя бы одну покупку за Stars. Подроб
 - [ ] Бесплатное воскрешение — с потерей прогресса/уровня.
 - [ ] **Платное воскрешение за Stars** — `sendInvoice` с `XTR`, обработка
       `pre_checkout_query` и `successful_payment`, запись в `transactions`.
-      См. [monetization.md](monetization.md).
 - [ ] **Один платный товар** для MVP: «воскрешение с сохранением» (или один набор
       скинов — выбрать одно).
 

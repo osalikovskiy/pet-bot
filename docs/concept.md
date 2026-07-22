@@ -35,7 +35,6 @@
 | Игровой цикл, состояния, смерть, эволюция | [game-mechanics.md](game-mechanics.md) |
 | Стек, приватность, архитектура метрик | [architecture.md](architecture.md) |
 | Схема БД | [database-schema.md](database-schema.md) |
-| Монетизация (Stars) | [monetization.md](monetization.md) |
 | MVP и метрики | [mvp.md](mvp.md) |
 | Риски | [risks.md](risks.md) |
 | Ближайшие шаги | [roadmap.md](roadmap.md) |
